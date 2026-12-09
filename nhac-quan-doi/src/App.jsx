@@ -1,75 +1,115 @@
-import React, { useState } from 'react';
-import { Play } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { songsData } from './data/songs';
-import Player from './components/Player';
+import SongListPage from './pages/SongListPage';
+import SongDetailPage from './pages/SongDetailPage';
+import AudioPlayerBar from './components/AudioPlayerBar';
 
 export default function App() {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const currentSong = songsData[currentIndex] || null;
+  const [view, setView] = useState('list'); // 'list' | 'detail'
+  const [selectedSongId, setSelectedSongId] = useState(songsData[0]?.id ?? null);
+  const [currentSongId, setCurrentSongId] = useState(songsData[0]?.id ?? null);
+  const [isPlaying, setIsPlaying] = useState(false);
 
-  const handleNext = () => {
-    setCurrentIndex((prev) => (prev + 1) % songsData.length);
-  };
+  const selectedSong = useMemo(
+    () => songsData.find((s) => s.id === selectedSongId) || null,
+    [selectedSongId]
+  );
 
-  const handlePrev = () => {
-    setCurrentIndex((prev) => (prev - 1 + songsData.length) % songsData.length);
-  };
+  const currentSong = useMemo(
+    () => songsData.find((s) => s.id === currentSongId) || null,
+    [currentSongId]
+  );
+
+  // Phát hoặc tạm dừng khi bấm nút phát ở danh sách / chi tiết / thanh player
+  const handleTogglePlay = useCallback(
+    (song) => {
+      const targetSong = song || currentSong || songsData[0];
+      if (!targetSong) return;
+
+      if (targetSong.id === currentSongId) {
+        setIsPlaying((prev) => !prev);
+      } else {
+        setCurrentSongId(targetSong.id);
+        setIsPlaying(true);
+      }
+    },
+    [currentSong, currentSongId]
+  );
+
+  // Mở trang chi tiết bài hát
+  const handleOpenDetail = useCallback((song) => {
+    if (!song) return;
+    setSelectedSongId(song.id);
+    setView('detail');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Quay lại danh sách bài hát
+  const handleBackToList = useCallback(() => {
+    setView('list');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Chuyển sang bài tiếp theo (vòng lặp từ cuối về đầu)
+  const handleNext = useCallback(() => {
+    if (!songsData.length) return;
+    const currentIndex = songsData.findIndex((s) => s.id === currentSongId);
+    const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % songsData.length : 0;
+    const nextSong = songsData[nextIndex];
+
+    setCurrentSongId(nextSong.id);
+    setIsPlaying(true);
+    if (view === 'detail') {
+      setSelectedSongId(nextSong.id);
+    }
+  }, [currentSongId, view]);
+
+  // Chuyển về bài trước đó (vòng lặp từ đầu về cuối)
+  const handlePrev = useCallback(() => {
+    if (!songsData.length) return;
+    const currentIndex = songsData.findIndex((s) => s.id === currentSongId);
+    const prevIndex =
+      currentIndex > 0 ? currentIndex - 1 : songsData.length - 1;
+    const prevSong = songsData[prevIndex];
+
+    setCurrentSongId(prevSong.id);
+    setIsPlaying(true);
+    if (view === 'detail') {
+      setSelectedSongId(prevSong.id);
+    }
+  }, [currentSongId, view]);
 
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 pb-28">
-      <header className="bg-green-900 text-amber-50 px-6 py-5 border-b-4 border-red-700">
-        <h1 className="text-2xl font-bold tracking-wide text-amber-300">
-          Kho Nhạc Quân Đội
-        </h1>
-        <p className="text-sm text-green-100 mt-1">
-          Hành khúc, nhạc cách mạng và tư liệu lịch sử âm nhạc
-        </p>
-      </header>
-
-      <main className="max-w-4xl mx-auto p-6">
-        <h2 className="text-lg font-semibold mb-4 text-green-950">Danh sách bài hát</h2>
-        <div className="grid gap-3">
-          {songsData.map((song, idx) => {
-            const active = idx === currentIndex;
-            return (
-              <div
-                key={song.id}
-                onClick={() => setCurrentIndex(idx)}
-                className={`flex items-center justify-between p-3.5 rounded-lg border cursor-pointer transition ${
-                  active
-                    ? 'bg-amber-50 border-red-700 shadow-sm'
-                    : 'bg-white border-stone-200 hover:border-green-800'
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <img
-                    src={song.cover}
-                    alt={song.title}
-                    className="w-14 h-14 rounded object-cover"
-                  />
-                  <div>
-                    <div className="font-bold text-stone-900">{song.title}</div>
-                    <div className="text-sm text-stone-600">
-                      {song.artist} · {song.category} · {song.year}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-sm text-stone-500">{song.duration}</span>
-                  <span className="p-2 rounded-full bg-green-900 text-amber-300">
-                    <Play size={16} />
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col">
+      {/* chừa khoảng trống dưới để không bị AudioPlayerBar che nội dung */}
+      <main className="flex-1 pb-28">
+        {view === 'detail' ? (
+          <SongDetailPage
+            song={selectedSong}
+            isCurrentSong={selectedSong?.id === currentSongId}
+            isPlaying={isPlaying}
+            onTogglePlay={handleTogglePlay}
+            onBack={handleBackToList}
+          />
+        ) : (
+          <SongListPage
+            songs={songsData}
+            currentSongId={currentSongId}
+            isPlaying={isPlaying}
+            onSelectSong={handleTogglePlay}
+            onOpenDetail={handleOpenDetail}
+          />
+        )}
       </main>
 
-      <Player
-        currentSong={currentSong}
-        onNext={handleNext}
+      <AudioPlayerBar
+        song={currentSong}
+        isPlaying={isPlaying}
+        onTogglePlay={() => handleTogglePlay(currentSong)}
         onPrev={handlePrev}
+        onNext={handleNext}
+        onEnded={handleNext}
+        onOpenDetail={handleOpenDetail}
       />
     </div>
   );
