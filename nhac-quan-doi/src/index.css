@@ -111,3 +111,77 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+@keyframes shimmerGold {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+@keyframes pulseTextGlow {
+  0%, 100% {
+    text-shadow: 0 0 8px rgba(251, 191, 36, 0.25);
+  }
+  50% {
+    text-shadow: 0 0 18px rgba(251, 191, 36, 0.65);
+  }
+}
+
+@keyframes badgeSheen {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+  }
+  45%, 100% {
+    transform: translateX(220%) skewX(-24deg);
+  }
+}
+
+@keyframes eqWave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.text-shimmer-gold {
+  background: linear-gradient(
+    110deg,
+    #fde68a 0%,
+    #fbbf24 25%,
+    #ffffff 48%,
+    #f59e0b 65%,
+    #fde68a 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmerGold 5s linear infinite;
+}
+
+.text-playing-glow {
+  animation: pulseTextGlow 2.4s ease-in-out infinite;
+}
+
+.badge-sheen-effect {
+  animation: badgeSheen 4.5s ease-in-out infinite;
+}
+
+.eq-bar-1 {
+  animation: eqWave 0.85s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.eq-bar-2 {
+  animation: eqWave 0.65s ease-in-out 0.15s infinite;
+  transform-origin: bottom;
+}
+
+.eq-bar-3 {
+  animation: eqWave 0.95s ease-in-out 0.3s infinite;
+  transform-origin: bottom;
+}

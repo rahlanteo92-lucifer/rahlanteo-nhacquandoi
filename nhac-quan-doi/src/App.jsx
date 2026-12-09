@@ -1,102 +1,94 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { songsData } from './data/songs';
+import Header from './components/Header';
 import SongListPage from './pages/SongListPage';
 import SongDetailPage from './pages/SongDetailPage';
 import AudioPlayerBar from './components/AudioPlayerBar';
 
 export default function App() {
-  const [view, setView] = useState('list'); // 'list' | 'detail'
-  const [selectedSongId, setSelectedSongId] = useState(songsData[0]?.id ?? null);
-  const [currentSongId, setCurrentSongId] = useState(songsData[0]?.id ?? null);
+  const [currentSong, setCurrentSong] = useState(songsData[0] || null);
+  const [selectedSong, setSelectedSong] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  
 
-  const selectedSong = useMemo(
-    () => songsData.find((s) => s.id === selectedSongId) || null,
-    [selectedSongId]
-  );
-
-  const currentSong = useMemo(
-    () => songsData.find((s) => s.id === currentSongId) || null,
-    [currentSongId]
-  );
-
-  // Phát hoặc tạm dừng khi bấm nút phát ở danh sách / chi tiết / thanh player
-  const handleTogglePlay = useCallback(
+  const handleTogglePlaySong = useCallback(
     (song) => {
       const targetSong = song || currentSong || songsData[0];
       if (!targetSong) return;
 
-      if (targetSong.id === currentSongId) {
+      if (currentSong?.id === targetSong.id) {
         setIsPlaying((prev) => !prev);
-      } else {
-        setCurrentSongId(targetSong.id);
-        setIsPlaying(true);
+        return;
       }
+      setCurrentSong(targetSong);
+      setIsPlaying(true);
     },
-    [currentSong, currentSongId]
+    [currentSong]
   );
 
-  // Mở trang chi tiết bài hát
   const handleOpenDetail = useCallback((song) => {
     if (!song) return;
-    setSelectedSongId(song.id);
-    setView('detail');
+    setSelectedSong(song);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Quay lại danh sách bài hát
   const handleBackToList = useCallback(() => {
-    setView('list');
+    setSelectedSong(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Chuyển sang bài tiếp theo (vòng lặp từ cuối về đầu)
   const handleNext = useCallback(() => {
-    if (!songsData.length) return;
-    const currentIndex = songsData.findIndex((s) => s.id === currentSongId);
-    const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % songsData.length : 0;
-    const nextSong = songsData[nextIndex];
+    if (!songsData.length || !currentSong) return;
+    const idx = songsData.findIndex((s) => s.id === currentSong.id);
+    const nextIdx = (idx + 1) % songsData.length;
+    const nextSong = songsData[nextIdx];
 
-    setCurrentSongId(nextSong.id);
+    setCurrentSong(nextSong);
     setIsPlaying(true);
-    if (view === 'detail') {
-      setSelectedSongId(nextSong.id);
+    if (selectedSong) {
+      setSelectedSong(nextSong);
     }
-  }, [currentSongId, view]);
+  }, [currentSong, selectedSong]);
 
-  // Chuyển về bài trước đó (vòng lặp từ đầu về cuối)
   const handlePrev = useCallback(() => {
-    if (!songsData.length) return;
-    const currentIndex = songsData.findIndex((s) => s.id === currentSongId);
-    const prevIndex =
-      currentIndex > 0 ? currentIndex - 1 : songsData.length - 1;
-    const prevSong = songsData[prevIndex];
+    if (!songsData.length || !currentSong) return;
+    const idx = songsData.findIndex((s) => s.id === currentSong.id);
+    const prevIdx = (idx - 1 + songsData.length) % songsData.length;
+    const prevSong = songsData[prevIdx];
 
-    setCurrentSongId(prevSong.id);
+    setCurrentSong(prevSong);
     setIsPlaying(true);
-    if (view === 'detail') {
-      setSelectedSongId(prevSong.id);
+    if (selectedSong) {
+      setSelectedSong(prevSong);
     }
-  }, [currentSongId, view]);
+  }, [currentSong, selectedSong]);
 
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col">
-      {/* chừa khoảng trống dưới để không bị AudioPlayerBar che nội dung */}
-      <main className="flex-1 pb-28">
-        {view === 'detail' ? (
+    <div className="min-h-screen bg-stone-100 text-stone-900 pb-28 flex flex-col">
+      <Header
+        totalSongs={songsData.length}
+        currentSong={currentSong}
+        selectedSong={selectedSong}
+        isPlaying={isPlaying}
+        onBackToList={handleBackToList}
+        onOpenDetail={handleOpenDetail}
+      />
+
+      <main className="flex-1">
+        {selectedSong ? (
           <SongDetailPage
             song={selectedSong}
-            isCurrentSong={selectedSong?.id === currentSongId}
+            isCurrentSong={currentSong?.id === selectedSong.id}
             isPlaying={isPlaying}
-            onTogglePlay={handleTogglePlay}
+            onTogglePlay={handleTogglePlaySong}
             onBack={handleBackToList}
           />
         ) : (
           <SongListPage
             songs={songsData}
-            currentSongId={currentSongId}
+            currentSongId={currentSong?.id}
             isPlaying={isPlaying}
-            onSelectSong={handleTogglePlay}
+            onSelectSong={handleTogglePlaySong}
             onOpenDetail={handleOpenDetail}
           />
         )}
@@ -105,7 +97,7 @@ export default function App() {
       <AudioPlayerBar
         song={currentSong}
         isPlaying={isPlaying}
-        onTogglePlay={() => handleTogglePlay(currentSong)}
+        onTogglePlay={() => handleTogglePlaySong(currentSong)}
         onPrev={handlePrev}
         onNext={handleNext}
         onEnded={handleNext}

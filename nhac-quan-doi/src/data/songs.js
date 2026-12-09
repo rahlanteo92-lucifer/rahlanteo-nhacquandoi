@@ -1,4 +1,31 @@
-export const songsData = [
+function parseDurationToSeconds(durationStr) {
+  if (!durationStr || typeof durationStr !== 'string') return 210;
+  const parts = durationStr.split(':').map(Number);
+  if (parts.length === 2 && !parts.some(Number.isNaN)) {
+    return Math.max(30, parts[0] * 60 + parts[1]);
+  }
+  return 210;
+}
+
+function buildTimedLyrics(lyricsText, durationStr) {
+  if (!lyricsText) return [];
+  const lines = lyricsText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (!lines.length) return [];
+
+  const totalSec = parseDurationToSeconds(durationStr);
+  const step = totalSec / lines.length;
+
+  return lines.map((text, index) => ({
+    time: Math.round(index * step),
+    text,
+  }));
+}
+
+const rawSongsData = [
   {
     id: "1",
     title: "Quốc Tế Ca",
@@ -9,6 +36,7 @@ export const songsData = [
     audioUrl: "/audio/quoc-te-ca.mp3",
     year: 1871,
     history: "Bài ca chính thức của phong trào công nhân và cộng sản quốc tế, được sử dụng trong các nghi lễ trang trọng của Đảng.",
+    meaning: "Thể hiện tinh thần đoàn kết quốc tế vô sản, ý chí đấu tranh kiên cường vì bình đẳng, tự do và tương lai tươi sáng của người lao động.",
     lyrics: `Vùng lên hỡi các nô lệ ở thế gian!
 Vùng lên hỡi ai cực khổ bần hàn!
 Sục sôi nhiệt huyết trong tim đầy chứa rồi.
@@ -34,6 +62,7 @@ Sẽ là xã hội tương lai.`
     audioUrl: "/audio/quoc-ca.mp3",
     year: 1944,
     history: "Sáng tác cuối năm 1944 tại Hà Nội, gắn liền với cao trào cách mạng giải phóng dân tộc.",
+    meaning: "Khẳng định ý chí quật cường, tinh thần đoàn kết cứu quốc và niềm tin vững chắc vào nền độc lập, tự do bền vững của non sông Việt Nam.",
     lyrics: `Đoàn quân Việt Nam đi, chung lòng cứu quốc
 Bước chân rộn vang trên đường gập ghềnh xa
 Cờ in máu chiến thắng mang hồn nước
@@ -67,6 +96,7 @@ Nước non Việt Nam ta vững bền`
     audioUrl: "/audio/ca-ngoi-ho-chu-tich.mp3",
     year: 1947,
     history: "Ca khúc kinh điển ngợi ca công lao vĩ đại của Chủ tịch Hồ Chí Minh đối với sự nghiệp giải phóng dân tộc.",
+    meaning: "Tôn vinh tư tưởng, đạo đức và sự dẫn dắt của Chủ tịch Hồ Chí Minh, khơi dậy lòng biết ơn sâu sắc và niềm tin vào con đường độc lập, hòa bình.",
     lyrics: `1. Sao vàng phấp phới ánh hồng sáng tươi
 Toàn Việt Nam đón chào ngày mới
 Hồ Chí Minh dắt toàn dân nước ta
@@ -101,6 +131,7 @@ Ngời sáng cho tương lai
     audioUrl: "/audio/chao-mung-dang-cong-san-viet-nam.mp3",
     year: 1960,
     history: "Sáng tác chào mừng Đại hội Đại biểu toàn quốc lần thứ III của Đảng.",
+    meaning: "Ngợi ca vai trò lãnh đạo của Đảng, sức mạnh đại đoàn kết toàn dân và khát vọng xây dựng cuộc sống ấm no, hòa bình, phát triển.",
     lyrics: `Vừng trời đông, ánh hồng tươi sáng bừng lên,
 đàn bồ câu trắng bay về trong nắng mới,
 ngàn triệu dân siết tay nhau đứng quanh
@@ -122,6 +153,7 @@ tới hòa bình, nhà máy búa rền, lúa vàng ngập đồng.
     audioUrl: "/audio/vi-nhan-dan-quen-minh.mp3",
     year: 1951,
     history: "Sáng tác khi tác giả đang học tập tại Trường Lục quân Trần Quốc Tuấn, trở thành nhạc hiệu của chương trình Phát thanh Quân đội Nhân dân.",
+    meaning: "Khắc họa bản chất 'từ nhân dân mà ra, vì nhân dân mà chiến đấu' và lời thề hy sinh, rèn luyện theo gương Bác Hồ của người quân nhân cách mạng.",
     lyrics: `Vì nhân dân quên mình
 Vì nhân dân hy sinh
 Anh em ơi, vì nhân dân quên mình
@@ -153,6 +185,7 @@ Thề noi gương suốt đời vì nhân dân.`
     audioUrl: "/audio/giai-phong-dien-bien.mp3",
     year: 1954,
     history: "Sáng tác ngay trên chiến trường Điện Biên Phủ vào ngày chiến thắng lịch sử 7/5/1954.",
+    meaning: "Ghi lại niềm tự hào hân hoan trong ngày chiến thắng lịch sử, tôn vinh tinh thần vượt gian khổ, kỷ luật và sức mạnh đoàn kết quân - dân - dân công.",
     lyrics: `Giải phóng Điện Biên bộ đội ta tiến quân trở về giữa mùa này hoa nở miền Tây Bắc tưng bừng vui. Bản mưỡng xưa nương lúa mới trồng kìa đàn em bé giữa đồng nắm tay xòe hoa. Dọc đường chiến thắng ta tiến về đoàn dân công tiền tuyến vẫy chào pháo binh vượt qua. Súng đại bác quấn la ngụy trang từng đàn bươm bướm trắng rỡn la ngụy trang. Xiết bao sướng vui từ ngày lên Tây Bắc đồng bào nao nức mong đòn ta trở về. Giờ chiến thắng ta đã về vui mừng đòn chúng ta tiến về Núi sông bừng lên. Đất nước ta sáng ngời cánh đồng Điện Biên cờ chiến thắng tưng bừng trên trời.
 
 Giải phóng miền Tây bộ đội ta đã mau trưởng thành thắng trận Điện Biên Phủ càng tin quyết tâm ở trên. Đổ mồ hôi phá núi bắc cầu vượt đèo qua suối đắp đường thắng lợi về đây. Phương châm đánh chắc ta tiến lên lực lượng như bao táp quân thù mấy cũng phải tan. Vang lững tiếng súng khi mừng công thỏa lòng ta dâng Bác bấy lâu chờ mong.
@@ -170,6 +203,7 @@ Xiết bao sướng vui nhìn đồng quê phơi phới nông dân hăng hái kh
     audioUrl: "/audio/tien-buoc-duoi-quan-ky.mp3",
     year: 1958,
     history: "Sáng tác sau chuyến đi thực tế tại chiến trường Điện Biên Phủ, ngợi ca truyền thống chiến đấu của Quân đội Nhân dân Việt Nam.",
+    meaning: "Khẳng định niềm tự hào đứng dưới lá cờ Quyết thắng, ý chí giữ vững hòa bình, bảo vệ Tổ quốc và tiếp nối truyền thống anh hùng của quân đội.",
     lyrics: `Vừng đông đã hửng sáng
 núi non xanh ngàn trùng xa
 Tổ quốc bao la hiền hòa tươi thắm
@@ -204,6 +238,7 @@ là đoàn quân đã chiến thắng
     audioUrl: "/audio/bac-dang-cung-chung-chau-hanh-quan.mp3",
     year: 1969,
     history: "Sáng tác sau khi Chủ tịch Hồ Chí Minh qua đời, tiếp thêm sức mạnh tinh thần cho bộ đội trên đường hành quân vào Nam.",
+    meaning: "Biến nỗi đau thương thành hành động cách mạng, hun đúc ý chí quyết chiến, quyết thắng để giải phóng miền Nam và thống nhất đất nước.",
     lyrics: `Đêm nay trên đường hành quân ra mặt trận, trùng trùng đoàn quân tiến bước theo con đường của Bác. Nở ngàn hoa chiến công ta dâng lên Người. Dâng lên tới Đảng cả niềm tin chiếu sáng ngời. Cờ sao quyết thắng lấp lánh soi sáng đường cháu đi. Đi ta đi giải phóng miền Nam khi quê hương nhà vẫn còn bóng quân xâm lược, thì ta còn chiến đấu quét sạch nó đi. Lời Bác thúc giục chúng ta, chiến đấu cho quê nhà Nam Bắc hòa lời ca.
 
 Năm xưa Bác cùng đoàn con đi chiến dịch, núi rừng vẫn nhớ, suối vẫn trong in hình bóng Bác. Cả đoàn quân tiến theo Người như thác đổ. Điện Biên năm nào vọng lời Bác giữa chiến hào. Toàn quân hôm nay vẫn phất cao cờ đỏ Bác trao. Đi ta đi giải phóng miền Nam khi quê hương nhà vẫn còn bóng quân xâm lược, thì ta còn chiến đấu quét sạch nó đi. Lời Bác vang lệnh tiến công. Bác kính yêu đang cùng chúng cháu hành quân.
@@ -220,6 +255,7 @@ Hôm nay Bác gọi cả non sông đáp lời. Giương lê xốc tới quyết
     audioUrl: "/audio/thanh-nien-lam-theo-loi-bac.mp3",
     year: 1953,
     history: "Bài ca chính thức của Đoàn Thanh niên Cộng sản Hồ Chí Minh, phổ nhạc từ lời thơ của Bác Hồ tặng thanh niên xung phong.",
+    meaning: "Cổ vũ tinh thần xung kích, dám nghĩ dám làm, vượt qua mọi khó khăn thử thách của tuổi trẻ để dựng xây và bảo vệ Tổ quốc.",
     lyrics: `Kết liên lại thanh niên chúng ta cùng nhau đi lên
 Giơ nắm tay thề, gìn giữ hoà bình độc lập tự do
 Kết liên lại thanh niên chúng ta cùng quyết tiến bước
@@ -240,6 +276,7 @@ Kết liên lại thanh niên chúng ta cùng quyết tiến bước
     audioUrl: "/audio/hat-mai-khuc-quan-hanh.mp3",
     year: 1984,
     history: "Sáng tác nhân dịp kỷ niệm 40 năm ngày thành lập Quân đội Nhân dân Việt Nam.",
+    meaning: "Tôn vinh vẻ đẹp người lính gắn bó máu thịt với quê hương, đất nước, luôn vững vàng tay súng nơi biên cương, hải đảo.",
     lyrics: `Đời mình là một khúc quân hành
 Đời mình là bài ca chiến sỹ
 Ta ca vang, triền miên qua tháng ngày
@@ -266,6 +303,7 @@ thanh âm khúc quân hành ca...`
     audioUrl: "/audio/nhu-co-bac-trong-ngay-dai-thang.mp3",
     year: 1975,
     history: "Sáng tác đêm 28/4/1975 và thu thanh phát sóng ngay chiều 30/4/1975 mừng ngày giải phóng miền Nam, thống nhất đất nước.",
+    meaning: "Kết tinh niềm vui vỡ òa ngày non sông thu về một mối, khẳng định thắng lợi của hành trình đấu tranh vì độc lập, thống nhất của dân tộc.",
     lyrics: `Như có Bác Hồ trong ngày vui đại thắng
 Lời bác nay đã giành chiến thắng huy hoàng
 30 năm đấu tranh giành toàn vẹn non sông
@@ -285,6 +323,7 @@ Việt Nam Hồ Chí Minh`
     audioUrl: "/audio/trai-tim-chien-si.mp3",
     year: 1978,
     history: "Khắc họa tâm hồn lạc quan, yêu đời và tình cảm hậu phương của người lính nơi biên giới.",
+    meaning: "Ngợi ca vẻ đẹp nhân ái, thủy chung và lòng dũng cảm của người chiến sĩ: yêu tha thiết quê hương, son sắt nghĩa tình đồng đội.",
     lyrics: `1. Là người chiến sĩ nhiệm vụ, đẹp biết bao.
 Gìn giữ quê hương, gian khổ coi thường vì nhân dân chiến đấu
 Là người chiến sĩ nhiệm vụ đẹp biết bao
@@ -321,6 +360,7 @@ Có gì đẹp bằng trái tim đẹp bằng trái tim người chiến sĩiii 
     audioUrl: "/audio/cuoc-doi-van-dep-sao.mp3",
     year: 1971,
     history: "Sáng tác tại chiến trường khu V trong những năm kháng chiến chống Mỹ ác liệt, thể hiện tinh thần lạc quan cách mạng.",
+    meaning: "Lan tỏa niềm tin yêu cuộc sống, sự lạc quan và tình đồng chí, tình yêu thương bền bỉ ngay giữa khói lửa chiến tranh.",
     lyrics: `Cuộc đời vẫn đẹp sao
 Tình yêu vẫn đẹp sao
 Dù đạn bom man rợ thét gào
@@ -345,6 +385,7 @@ Sáng ngàn năm.. ngàn năm...`
     audioUrl: "/audio/uoc-mo-chien-si.mp3",
     year: 2012,
     history: "Tác phẩm tiêu biểu phản ánh khát vọng cống hiến, bảo vệ Tổ quốc của thế hệ quân nhân trẻ thời bình.",
+    meaning: "Thể hiện nét trẻ trung, giàu ước mơ, gắn bó đồng đội và tinh thần trách nhiệm cống hiến vì bình yên đất nước của thế hệ trẻ hôm nay.",
     lyrics: `Nào cùng nhau ta hát vì lên chúng ta là chiến sĩ
 Nào cùng nhau ta hát vì lên chúng ta yêu cuộc đời
 
@@ -376,6 +417,7 @@ Nào cùng nhau ta hát lên vì chúng ta yêu cuộc đời.`
     audioUrl: "/audio/to-quoc-trong-tim.mp3",
     year: 2015,
     history: "Ca ngợi tình yêu quê hương biển đảo và trách nhiệm gìn giữ chủ quyền thiêng liêng của người chiến sĩ.",
+    meaning: "Khẳng định tình yêu Tổ quốc khắc sâu trong trái tim người lính và ý chí kiên định bảo vệ chủ quyền biển đảo, non sông.",
     lyrics: `Ừm ơ….Ngàn trùng sóng, bạt ngàn trùng khơi xa, thềm lục địa của cha ông để lại. Trập trùng núi, ghềnh gập ghềnh sông, mẹ Việt Nam ta yêu dấu. Chúng con đi với tự hào truyền thống, nòi giống rồng tiên, người lính của Bác Hồ. Việt Nam ơi, Tổ quốc kính yêu khắc trong tim trên đường hành quân.
 
 Ừm a… Quyết giữ vững độc lập, quyết giữ vững biển trời của cha ông ngàn năm. Quyết giữ vững chủ quyền, quyết giữ vững biển đảo, Việt Nam ơi Việt Nam. Giữ vững hòa bình, đất nước giàu mạnh vì tương lai Tổ quốc. Súng chắc không sờn lòng, trái tim dâng mẹ hiền, Việt Nam ơi Việt Nam.
@@ -385,3 +427,8 @@ Nào cùng nhau ta hát lên vì chúng ta yêu cuộc đời.`
 Ừm ơ….Quyết giữ vững độc lập, quyết giữ vững biển trời của cha ông ngàn năm. Quyết giữ vững lời thề, chiến đấu dâng mẹ hiền, Việt Nam ơi Việt Nam. Chiến đấu cho hòa bình, chiến đấu cho giàu mạnh vì tương lai Tổ quốc. Súng chắc không sờn lòng, trái tim dâng mẹ hiền, Việt Nam ơi Việt Nam. Súng chắc không sờn lòng, trái tim dâng mẹ hiền, Việt Nam ơi Việt Nam. Súng chắc không sờn lòng, trái tim dâng mẹ hiền, Việt Nam vinh quang.`
   }
 ];
+
+export const songsData = rawSongsData.map((song) => ({
+  ...song,
+  timedLyrics: buildTimedLyrics(song.lyrics, song.duration),
+}));
