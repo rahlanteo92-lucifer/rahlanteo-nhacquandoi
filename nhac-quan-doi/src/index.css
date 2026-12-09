@@ -2,7 +2,8 @@
 
 :root {
   --text: #6b6375;
-  --text-h: #08060d;
+  --text-h: #eae7f1;
+  --text-h2: #100e13;
   --bg: #fff;
   --border: #e5e4e7;
   --code-bg: #f4f3ec;
@@ -68,11 +69,16 @@ body {
   box-sizing: border-box;
 }
 
-h1,
-h2 {
+h1 {
   font-family: var(--heading);
   font-weight: 500;
   color: var(--text-h);
+}
+
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h2);
 }
 
 h1 {

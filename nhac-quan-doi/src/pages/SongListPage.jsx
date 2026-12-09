@@ -9,6 +9,8 @@ import {
   FileText,
   Sparkles,
   Clock,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -36,6 +38,7 @@ export default function SongListPage({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Tất cả');
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
 
   const categoryCounts = useMemo(() => {
     const map = { 'Tất cả': songs.length };
@@ -177,19 +180,59 @@ export default function SongListPage({
         </div>
       </div>
 
-      {/* Thống kê kết quả */}
-      <div className="flex items-center justify-between px-1">
+      {/* Thống kê kết quả & nút chuyển chế độ Grid / List */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <h2 className="text-lg font-bold text-green-950 flex items-center gap-2">
           <Music size={19} className="text-red-700" />
           Danh sách tác phẩm
         </h2>
-        <span className="text-sm text-stone-600">
-          Hiển thị <strong className="text-green-950">{filteredSongs.length}</strong> /{' '}
-          {songs.length} bài hát
-        </span>
+
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-stone-600">
+            Hiển thị <strong className="text-green-950">{filteredSongs.length}</strong> /{' '}
+            {songs.length} bài hát
+          </span>
+
+          {/* Bộ chuyển đổi Lưới (Grid) / Danh sách (List) */}
+          <div
+            role="group"
+            aria-label="Chế độ hiển thị danh sách"
+            className="inline-flex items-center rounded-xl border border-stone-200 bg-white p-1 shadow-2xs"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              title="Xem dạng lưới"
+              aria-label="Xem dạng lưới"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-green-950 text-amber-300 shadow-2xs'
+                  : 'text-stone-600 hover:text-green-950 hover:bg-stone-100'
+              }`}
+            >
+              <LayoutGrid size={14} />
+              <span className="hidden sm:inline">Lưới</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              title="Xem dạng danh sách"
+              aria-label="Xem dạng danh sách"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-green-950 text-amber-300 shadow-2xs'
+                  : 'text-stone-600 hover:text-green-950 hover:bg-stone-100'
+              }`}
+            >
+              <List size={14} />
+              <span className="hidden sm:inline">Danh sách</span>
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Lưới thẻ bài hát hoặc trạng thái rỗng */}
+      {/* Nội dung bài hát hoặc trạng thái rỗng */}
       {filteredSongs.length === 0 ? (
         <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center shadow-2xs">
           <div className="w-12 h-12 rounded-full bg-stone-100 text-stone-400 flex items-center justify-center mx-auto mb-3">
@@ -210,7 +253,8 @@ export default function SongListPage({
             Xem tất cả bài hát
           </button>
         </div>
-      ) : (
+      ) : viewMode === 'grid' ? (
+        /* CHẾ ĐỘ LƯỚI (GRID) */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {filteredSongs.map((song, index) => {
             const isCurrent = song.id === currentSongId;
@@ -226,7 +270,6 @@ export default function SongListPage({
                 }`}
               >
                 <div>
-                  {/* Ảnh bìa phía trên thẻ */}
                   <div className="relative h-40 w-full bg-green-950 overflow-hidden">
                     <img
                       src={song.cover}
@@ -235,7 +278,6 @@ export default function SongListPage({
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
 
-                    {/* Số thứ tự */}
                     <span
                       className={`absolute top-3 left-3 px-2.5 py-0.5 rounded-lg text-xs font-extrabold shadow-xs ${
                         isCurrent
@@ -246,7 +288,6 @@ export default function SongListPage({
                       #{String(index + 1).padStart(2, '0')}
                     </span>
 
-                    {/* Thời lượng */}
                     {song.duration && (
                       <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-black/65 text-white backdrop-blur-xs">
                         <Clock size={11} className="text-amber-300" />
@@ -254,7 +295,6 @@ export default function SongListPage({
                       </span>
                     )}
 
-                    {/* Nút phát nhanh ở góc dưới ảnh */}
                     <button
                       type="button"
                       onClick={() => onSelectSong(song)}
@@ -274,7 +314,6 @@ export default function SongListPage({
                       )}
                     </button>
 
-                    {/* Nhãn trạng thái đang phát */}
                     {isCurrentPlaying && (
                       <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-700/95 text-amber-200">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
@@ -283,7 +322,6 @@ export default function SongListPage({
                     )}
                   </div>
 
-                  {/* Nội dung thông tin bài hát */}
                   <div className="p-4 space-y-2">
                     <span className="inline-block px-2.5 py-0.5 text-[11px] rounded-full bg-green-900/10 text-green-950 font-semibold">
                       {song.category}
@@ -306,7 +344,6 @@ export default function SongListPage({
                   </div>
                 </div>
 
-                {/* Chân thẻ: nút Lời & Tư liệu + nút Phát */}
                 <div className="px-4 pb-4 pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
                   {onOpenDetail ? (
                     <button
@@ -338,6 +375,137 @@ export default function SongListPage({
                     ) : (
                       <>
                         <Play size={14} className="fill-current" />
+                        <span>Phát</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* CHẾ ĐỘ DANH SÁCH (LIST) */
+        <div className="space-y-3">
+          {filteredSongs.map((song, index) => {
+            const isCurrent = song.id === currentSongId;
+            const isCurrentPlaying = isCurrent && isPlaying;
+
+            return (
+              <div
+                key={song.id}
+                className={`group flex items-center justify-between gap-3 sm:gap-4 p-3 sm:p-3.5 rounded-2xl border transition-all ${
+                  isCurrent
+                    ? 'bg-gradient-to-r from-amber-50 to-orange-50/50 border-red-700/70 shadow-sm'
+                    : 'bg-white border-stone-200 hover:border-green-800/50 hover:shadow-xs'
+                }`}
+              >
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                  <span
+                    className={`w-7 text-center text-xs font-bold shrink-0 ${
+                      isCurrent ? 'text-red-700' : 'text-stone-400'
+                    }`}
+                  >
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectSong(song)}
+                    aria-label={
+                      isCurrentPlaying ? `Tạm dừng ${song.title}` : `Phát ${song.title}`
+                    }
+                    className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 border border-stone-200 shadow-2xs cursor-pointer"
+                  >
+                    <img
+                      src={song.cover}
+                      alt={song.title}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <span
+                      className={`absolute inset-0 flex items-center justify-center bg-black/45 text-amber-300 transition ${
+                        isCurrentPlaying
+                          ? 'opacity-100'
+                          : 'opacity-0 group-hover:opacity-100'
+                      }`}
+                    >
+                      {isCurrentPlaying ? (
+                        <Pause size={20} />
+                      ) : (
+                        <Play size={20} className="ml-0.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenDetail ? onOpenDetail(song) : onSelectSong(song)
+                        }
+                        className="font-bold text-stone-900 hover:text-red-700 truncate text-left text-sm sm:text-base transition cursor-pointer"
+                      >
+                        {song.title}
+                      </button>
+
+                      {isCurrentPlaying && (
+                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-700/10 text-red-700 shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-ping" />
+                          Đang phát
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs sm:text-sm text-stone-600 truncate mt-0.5">
+                      {song.artist}
+                      {song.year ? ` · ${song.year}` : ''}
+                    </p>
+
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <span className="inline-block px-2.5 py-0.5 text-[11px] sm:text-xs rounded-full bg-green-900/10 text-green-950 font-medium">
+                        {song.category}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                  {song.duration && (
+                    <span className="text-xs sm:text-sm text-stone-500 font-medium hidden md:inline">
+                      {song.duration}
+                    </span>
+                  )}
+
+                  {onOpenDetail && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(song)}
+                      title="Xem hoàn cảnh sáng tác, ý nghĩa và lời bài hát"
+                      className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 hover:border-green-800 hover:text-green-950 text-xs font-semibold text-stone-700 transition cursor-pointer"
+                    >
+                      <FileText size={14} />
+                      <span>Lời &amp; Tư liệu</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectSong(song)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition shadow-2xs cursor-pointer ${
+                      isCurrent
+                        ? 'bg-red-700 hover:bg-red-800 text-white'
+                        : 'bg-green-900 hover:bg-green-800 text-amber-300'
+                    }`}
+                  >
+                    {isCurrentPlaying ? (
+                      <>
+                        <Pause size={15} />
+                        <span>Đang phát</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play size={15} className="fill-current" />
                         <span>Phát</span>
                       </>
                     )}
