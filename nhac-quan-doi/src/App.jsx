@@ -9,7 +9,7 @@ export default function App() {
   const [currentSong, setCurrentSong] = useState(songsData[0] || null);
   const [selectedSong, setSelectedSong] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  
+  const [currentTime, setCurrentTime] = useState(0);
 
   const handleTogglePlaySong = useCallback(
     (song) => {
@@ -21,10 +21,15 @@ export default function App() {
         return;
       }
       setCurrentSong(targetSong);
+      setCurrentTime(0);
       setIsPlaying(true);
     },
     [currentSong]
   );
+
+  const handlePauseAudio = useCallback(() => {
+    setIsPlaying(false);
+  }, []);
 
   const handleOpenDetail = useCallback((song) => {
     if (!song) return;
@@ -44,6 +49,7 @@ export default function App() {
     const nextSong = songsData[nextIdx];
 
     setCurrentSong(nextSong);
+    setCurrentTime(0);
     setIsPlaying(true);
     if (selectedSong) {
       setSelectedSong(nextSong);
@@ -57,11 +63,17 @@ export default function App() {
     const prevSong = songsData[prevIdx];
 
     setCurrentSong(prevSong);
+    setCurrentTime(0);
     setIsPlaying(true);
     if (selectedSong) {
       setSelectedSong(prevSong);
     }
   }, [currentSong, selectedSong]);
+
+  const isSelectedSongCurrent =
+    Boolean(selectedSong) &&
+    Boolean(currentSong) &&
+    currentSong.id === selectedSong.id;
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900 pb-28 flex flex-col">
@@ -78,9 +90,11 @@ export default function App() {
         {selectedSong ? (
           <SongDetailPage
             song={selectedSong}
-            isCurrentSong={currentSong?.id === selectedSong.id}
+            isCurrentSong={isSelectedSongCurrent}
             isPlaying={isPlaying}
+            currentTime={isSelectedSongCurrent ? currentTime : 0}
             onTogglePlay={handleTogglePlaySong}
+            onPauseAudio={handlePauseAudio}
             onBack={handleBackToList}
           />
         ) : (
@@ -97,6 +111,7 @@ export default function App() {
       <AudioPlayerBar
         song={currentSong}
         isPlaying={isPlaying}
+        onTimeUpdate={setCurrentTime}
         onTogglePlay={() => handleTogglePlaySong(currentSong)}
         onPrev={handlePrev}
         onNext={handleNext}

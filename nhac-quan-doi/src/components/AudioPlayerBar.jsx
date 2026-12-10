@@ -29,6 +29,7 @@ function parseDurationToSeconds(durationStr) {
 export default function AudioPlayerBar({
   song,
   isPlaying = false,
+  onTimeUpdate,
   onTogglePlay,
   onPrev,
   onNext,
@@ -44,12 +45,20 @@ export default function AudioPlayerBar({
   const fallbackDuration = parseDurationToSeconds(song?.duration);
   const totalDuration = duration > 0 ? duration : fallbackDuration;
 
+  const notifyTimeUpdate = (timeVal) => {
+    const safeTime = Number.isFinite(timeVal) && timeVal >= 0 ? timeVal : 0;
+    setCurrentTime(safeTime);
+    if (typeof onTimeUpdate === 'function') {
+      onTimeUpdate(safeTime);
+    }
+  };
+
   // Cập nhật nguồn nhạc khi đổi bài hát
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !song) return;
 
-    setCurrentTime(0);
+    notifyTimeUpdate(0);
     setDuration(0);
 
     if (song.audioUrl) {
@@ -86,8 +95,12 @@ export default function AudioPlayerBar({
 
   const handleSeek = (e) => {
     const nextTime = Number(e.target.value);
-    setCurrentTime(nextTime);
-    if (audioRef.current && Number.isFinite(audioRef.current.duration) && audioRef.current.duration > 0) {
+    notifyTimeUpdate(nextTime);
+    if (
+      audioRef.current &&
+      Number.isFinite(audioRef.current.duration) &&
+      audioRef.current.duration > 0
+    ) {
       audioRef.current.currentTime = nextTime;
     }
   };
@@ -102,19 +115,22 @@ export default function AudioPlayerBar({
   };
 
   const progressPercent =
-    totalDuration > 0 ? Math.min(100, Math.max(0, (currentTime / totalDuration) * 100)) : 0;
+    totalDuration > 0
+      ? Math.min(100, Math.max(0, (currentTime / totalDuration) * 100))
+      : 0;
 
   return (
     <div className="fixed bottom-0 inset-x-0 z-40 bg-green-950/95 backdrop-blur-md border-t border-amber-500/35 text-white shadow-2xl">
       <audio
         ref={audioRef}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+        onTimeUpdate={(e) => notifyTimeUpdate(e.currentTarget.currentTime || 0)}
+        onSeeked={(e) => notifyTimeUpdate(e.currentTarget.currentTime || 0)}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setDuration(d);
         }}
         onEnded={() => {
-          setCurrentTime(0);
+          notifyTimeUpdate(0);
           if (onEnded) {
             onEnded();
           } else if (onNext) {

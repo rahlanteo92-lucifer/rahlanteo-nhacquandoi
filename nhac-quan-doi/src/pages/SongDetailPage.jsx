@@ -26,11 +26,58 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
+const CUSTOM_YT_STORAGE_KEY = 'kho_nhac_quan_doi_custom_youtube_ids';
+
+function extractYoutubeId(input) {
+  if (!input || typeof input !== 'string') return '';
+  const trimmed = input.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+    /[?&]v=([a-zA-Z0-9_-]{11})/,
+  ];
+
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match?.[1]) return match[1];
+  }
+  return '';
+}
+
+function readCustomYoutubeMap() {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_YT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCustomYoutubeId(songId, videoId) {
+  if (!songId) return;
+  try {
+    const current = readCustomYoutubeMap();
+    const next = { ...current };
+    if (videoId) {
+      next[String(songId)] = videoId;
+    } else {
+      delete next[String(songId)];
+    }
+    window.localStorage.setItem(CUSTOM_YT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Bỏ qua nếu môi trường chặn localStorage
+  }
+}
+
 export default function SongDetailPage({
   song,
   isCurrentSong = false,
   isPlaying = false,
+  currentTime = 0,
   onTogglePlay,
+  onPauseAudio,
   onBack,
 }) {
   const [copied, setCopied] = useState(false);
@@ -38,12 +85,20 @@ export default function SongDetailPage({
   const [practiceMode, setPracticeMode] = useState(false);
   const [activeStanzaIndex, setActiveStanzaIndex] = useState(0);
 
-  // Chế độ Karaoke
+  // Chế độ Karaoke lời chữ
   const [karaokeMode, setKaraokeMode] = useState(false);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [autoAdvanceLine, setAutoAdvanceLine] = useState(false);
   const [secondsPerLine, setSecondsPerLine] = useState(3.2);
+  const [syncWithAudio, setSyncWithAudio] = useState(true);
   const activeLineRef = useRef(null);
+
+  // Chế độ Karaoke YouTube + lưu localStorage theo từng bài
+  const [youtubeKaraokeOpen, setYoutubeKaraokeOpen] = useState(false);
+  const [customYoutubeInput, setCustomYoutubeInput] = useState('');
+  const [activeYoutubeId, setActiveYoutubeId] = useState('');
+  const [hasSavedCustomYoutube, setHasSavedCustomYoutube] = useState(false);
+  const [youtubeNotice, setYoutubeNotice] = useState('');
 
   // Máy gõ nhịp hỗ trợ giữ nhịp tập hát
   const [metronomeOn, setMetronomeOn] = useState(false);
@@ -67,11 +122,65 @@ export default function SongDetailPage({
       .filter(Boolean);
   }, [song?.lyrics]);
 
+  const syncedLines = useMemo(() => {
+    if (Array.isArray(song?.timedLyrics) && song.timedLyrics.length > 0) {
+      return song.timedLyrics;
+    }
+
+    if (!lyricLines.length) return [];
+
+    const parts = (song?.duration || '03:30').split(':').map(Number);
+    const totalSec =
+      parts.length === 2 && !parts.some(Number.isNaN)
+        ? parts[0] * 60 + parts[1]
+        : lyricLines.length * 4;
+    const step = totalSec / lyricLines.length;
+
+    return lyricLines.map((text, idx) => ({
+      time: Math.round(idx * step),
+      text,
+    }));
+  }, [song?.timedLyrics, song?.duration, lyricLines]);
+
   useEffect(() => {
     setActiveStanzaIndex(0);
     setActiveLineIndex(0);
     setAutoAdvanceLine(false);
-  }, [song?.id]);
+    setSyncWithAudio(true);
+    setYoutubeKaraokeOpen(false);
+    setCustomYoutubeInput('');
+    setYoutubeNotice('');
+
+    const defaultId = extractYoutubeId(song?.youtubeId || song?.youtubeUrl || '');
+    const customMap = readCustomYoutubeMap();
+    const savedId = song?.id ? extractYoutubeId(customMap[String(song.id)] || '') : '';
+
+    if (savedId) {
+      setActiveYoutubeId(savedId);
+      setHasSavedCustomYoutube(true);
+    } else {
+      setActiveYoutubeId(defaultId);
+      setHasSavedCustomYoutube(false);
+    }
+  }, [song?.id, song?.youtubeId, song?.youtubeUrl]);
+
+  // Đồng bộ dòng Karaoke theo thời gian thực của file audio MP3
+  useEffect(() => {
+    if (!karaokeMode || !syncWithAudio || !isCurrentSong || !syncedLines.length) {
+      return;
+    }
+
+    let matchedIndex = 0;
+    for (let i = 0; i < syncedLines.length; i += 1) {
+      if (currentTime >= syncedLines[i].time) {
+        matchedIndex = i;
+      } else {
+        break;
+      }
+    }
+
+    setActiveLineIndex(matchedIndex);
+  }, [karaokeMode, syncWithAudio, isCurrentSong, currentTime, syncedLines]);
 
   // Tự động cuộn dòng Karaoke đang hát vào giữa khung nhìn
   useEffect(() => {
@@ -107,9 +216,11 @@ export default function SongDetailPage({
     const onKeyDown = (e) => {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        setSyncWithAudio(false);
         setActiveLineIndex((prev) => Math.min(lyricLines.length - 1, prev + 1));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        setSyncWithAudio(false);
         setActiveLineIndex((prev) => Math.max(0, prev - 1));
       }
     };
@@ -225,6 +336,12 @@ export default function SongDetailPage({
   }
 
   const activePlaying = isCurrentSong && isPlaying;
+  const defaultSongYoutubeId = extractYoutubeId(
+    song?.youtubeId || song?.youtubeUrl || ''
+  );
+  const youtubeSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(
+    song?.karaokeQuery || `${song.title} karaoke beat`
+  )}`;
 
   const handleCopyLyrics = async () => {
     if (!song.lyrics) return;
@@ -243,7 +360,9 @@ export default function SongDetailPage({
       const next = !prev;
       if (next) {
         setPracticeMode(false);
+        setYoutubeKaraokeOpen(false);
         setActiveLineIndex(0);
+        setSyncWithAudio(true);
       } else {
         setAutoAdvanceLine(false);
       }
@@ -256,10 +375,58 @@ export default function SongDetailPage({
       const next = !prev;
       if (next) {
         setKaraokeMode(false);
+        setYoutubeKaraokeOpen(false);
         setAutoAdvanceLine(false);
       }
       return next;
     });
+  };
+
+  const handleToggleYoutubeKaraoke = () => {
+    setYoutubeKaraokeOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setKaraokeMode(false);
+        setPracticeMode(false);
+        setAutoAdvanceLine(false);
+        if (activePlaying && onPauseAudio) {
+          onPauseAudio();
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSaveCustomYoutube = (e) => {
+    e.preventDefault();
+    const parsedId = extractYoutubeId(customYoutubeInput);
+    if (!parsedId) {
+      setYoutubeNotice(
+        'Link hoặc ID YouTube không hợp lệ. Vui lòng nhập link youtube.com, youtu.be hoặc mã video 11 ký tự.'
+      );
+      return;
+    }
+
+    writeCustomYoutubeId(song.id, parsedId);
+    setActiveYoutubeId(parsedId);
+    setHasSavedCustomYoutube(true);
+    setCustomYoutubeInput('');
+    setYoutubeNotice(`Đã lưu video Karaoke (${parsedId}) cho bài "${song.title}".`);
+    if (activePlaying && onPauseAudio) {
+      onPauseAudio();
+    }
+  };
+
+  const handleResetDefaultYoutube = () => {
+    writeCustomYoutubeId(song.id, '');
+    setActiveYoutubeId(defaultSongYoutubeId);
+    setHasSavedCustomYoutube(false);
+    setCustomYoutubeInput('');
+    setYoutubeNotice(
+      defaultSongYoutubeId
+        ? 'Đã khôi phục video Karaoke mặc định từ danh sách bài hát.'
+        : 'Đã xóa link tùy chỉnh của bài hát này.'
+    );
   };
 
   return (
@@ -281,6 +448,21 @@ export default function SongDetailPage({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleToggleYoutubeKaraoke}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition shadow-xs cursor-pointer ${
+              youtubeKaraokeOpen
+                ? 'bg-red-700 text-amber-200 ring-2 ring-amber-400/70'
+                : 'bg-green-950 text-amber-300 hover:bg-green-900 border border-amber-400/25'
+            }`}
+          >
+            <Tv size={16} />
+            <span>
+              {youtubeKaraokeOpen ? 'Đóng YouTube Karaoke' : 'Karaoke YouTube'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleToggleKaraoke}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition shadow-xs cursor-pointer ${
               karaokeMode
@@ -289,7 +471,7 @@ export default function SongDetailPage({
             }`}
           >
             <Tv size={16} />
-            <span>{karaokeMode ? 'Đang bật Karaoke' : 'Chế độ Karaoke'}</span>
+            <span>{karaokeMode ? 'Đang bật Karaoke chữ' : 'Karaoke chữ'}</span>
           </button>
 
           <button
@@ -312,7 +494,99 @@ export default function SongDetailPage({
         </div>
       </div>
 
-      {/* Bảng điều khiển Chế độ Karaoke */}
+      {/* Bảng Karaoke YouTube */}
+      {youtubeKaraokeOpen && (
+        <div className="rounded-3xl bg-gradient-to-br from-green-950 via-stone-950 to-green-950 border-2 border-red-700/80 p-5 sm:p-6 text-amber-50 shadow-xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  Karaoke YouTube trực tuyến
+                </span>
+                {hasSavedCustomYoutube && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                    Đã lưu tùy chỉnh
+                  </span>
+                )}
+              </div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-white mt-0.5">
+                {song.title}
+              </h3>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {hasSavedCustomYoutube && (
+                <button
+                  type="button"
+                  onClick={handleResetDefaultYoutube}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-amber-200 text-xs font-semibold transition cursor-pointer"
+                >
+                  <RotateCcw size={14} />
+                  Khôi phục bản gốc
+                </button>
+              )}
+
+              <a
+                href={youtubeSearchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-green-950 text-xs font-bold transition"
+              >
+                Tìm beat trên YouTube ↗
+              </a>
+            </div>
+          </div>
+
+          {/* <form
+            onSubmit={handleSaveCustomYoutube}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={customYoutubeInput}
+              onChange={(e) => setCustomYoutubeInput(e.target.value)}
+              placeholder="Dán link hoặc ID video Karaoke YouTube để lưu cho bài này (VD: https://youtu.be/...)"
+              className="flex-1 px-3.5 py-2 rounded-xl bg-black/40 border border-amber-400/30 text-xs sm:text-sm text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-300"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-amber-200 text-xs sm:text-sm font-bold transition cursor-pointer shrink-0"
+            >
+              Lưu &amp; phát
+            </button>
+          </form> */}
+
+          {youtubeNotice && (
+            <p className="text-xs text-amber-200/95 bg-black/30 border border-amber-400/20 rounded-xl px-3.5 py-2">
+              {youtubeNotice}
+            </p>
+          )}
+
+          {activeYoutubeId ? (
+            <div className="relative w-full pt-[56.25%] rounded-2xl overflow-hidden border border-amber-400/35 bg-black shadow-lg">
+              <iframe
+                key={activeYoutubeId}
+                className="absolute inset-0 w-full h-full"
+                src={`https://www.youtube.com/embed/${activeYoutubeId}?rel=0`}
+                title={`Karaoke ${song.title}`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-black/35 border border-white/10 p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-amber-200">
+                Chưa có ID video Karaoke YouTube cho bài hát này.
+              </p>
+              <p className="text-xs text-stone-300">
+                Bấm <strong>“Tìm beat trên YouTube ↗”</strong>, sao chép link video rồi dán vào ô phía trên để lưu và phát ngay.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bảng điều khiển Chế độ Karaoke lời chữ */}
       {karaokeMode && (
         <div className="rounded-2xl bg-gradient-to-r from-green-950 via-stone-950 to-green-950 text-amber-50 border border-amber-400/45 p-4 sm:p-5 shadow-lg space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -325,17 +599,17 @@ export default function SongDetailPage({
                   Màn Hình Karaoke — {song.title}
                 </h2>
                 <p className="text-xs text-stone-300">
-                  Nhấp vào dòng bất kỳ hoặc dùng phím ↑ / ↓ để chuyển câu hát
+                  Tự động khớp theo file audio khi đang phát, hoặc nhấp dòng / dùng phím ↑ ↓ để chọn
                 </p>
               </div>
             </div>
 
-            {/* Điều khiển dòng trước / sau & về đầu */}
             {lyricLines.length > 0 && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
+                    setSyncWithAudio(false);
                     setAutoAdvanceLine(false);
                     setActiveLineIndex(0);
                   }}
@@ -348,6 +622,7 @@ export default function SongDetailPage({
                 <button
                   type="button"
                   onClick={() => {
+                    setSyncWithAudio(false);
                     setAutoAdvanceLine(false);
                     setActiveLineIndex((prev) => Math.max(0, prev - 1));
                   }}
@@ -365,6 +640,7 @@ export default function SongDetailPage({
                 <button
                   type="button"
                   onClick={() => {
+                    setSyncWithAudio(false);
                     setAutoAdvanceLine(false);
                     setActiveLineIndex((prev) =>
                       Math.min(lyricLines.length - 1, prev + 1)
@@ -380,12 +656,35 @@ export default function SongDetailPage({
             )}
           </div>
 
-          {/* Tự động chạy dòng & tốc độ giây/dòng */}
           <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setAutoAdvanceLine((prev) => !prev)}
+                onClick={() => {
+                  setSyncWithAudio((prev) => {
+                    const next = !prev;
+                    if (next) setAutoAdvanceLine(false);
+                    return next;
+                  });
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  syncWithAudio
+                    ? 'bg-emerald-500 text-green-950'
+                    : 'bg-white/10 hover:bg-white/15 text-amber-200'
+                }`}
+              >
+                <span>{syncWithAudio ? 'Đang khớp theo nhạc' : 'Tự do chọn dòng'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoAdvanceLine((prev) => {
+                    const next = !prev;
+                    if (next) setSyncWithAudio(false);
+                    return next;
+                  });
+                }}
                 className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   autoAdvanceLine
                     ? 'bg-red-700 text-white ring-2 ring-amber-300/60'
@@ -805,6 +1104,7 @@ export default function SongDetailPage({
                     ref={isCurrentLine ? activeLineRef : null}
                     type="button"
                     onClick={() => {
+                      setSyncWithAudio(false);
                       setAutoAdvanceLine(false);
                       setActiveLineIndex(idx);
                     }}
