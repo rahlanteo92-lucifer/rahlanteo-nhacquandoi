@@ -1,19 +1,116 @@
-import React, { useCallback, useState } from 'react';
-import { songsData } from './data/songs';
+import React, { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth, isFirebaseConfigured } from './firebase/config';
+import { songsData as initialSongsData } from './data/songs';
+import { fetchSongsFromFirebase } from './services/songsFirebaseService';
+import { ensureUserProfile } from './services/userRoleService';
 import Header from './components/Header';
 import SongListPage from './pages/SongListPage';
 import SongDetailPage from './pages/SongDetailPage';
 import AudioPlayerBar from './components/AudioPlayerBar';
+import AdminPage from './pages/AdminPage';
+import AuthModal from './components/AuthModal';
 
 export default function App() {
-  const [currentSong, setCurrentSong] = useState(songsData[0] || null);
+  const [songs, setSongs] = useState(initialSongsData);
+  const [dataSource, setDataSource] = useState('local');
+  const [isLoadingSongs, setIsLoadingSongs] = useState(true);
+  const [syncError, setSyncError] = useState('');
+
+  const [currentSong, setCurrentSong] = useState(initialSongsData[0] || null);
   const [selectedSong, setSelectedSong] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+
+  const [currentUser, setCurrentUser] = useState(null);
+  const [userRole, setUserRole] = useState('guest'); // 'guest' | 'user' | 'admin'
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'register'
+
+  const loadSongs = useCallback(async () => {
+    setIsLoadingSongs(true);
+    setSyncError('');
+    try {
+      const result = await fetchSongsFromFirebase({ autoSeedIfEmpty: true });
+      const nextList =
+        Array.isArray(result?.songs) && result.songs.length > 0
+          ? result.songs
+          : initialSongsData;
+
+      setSongs(nextList);
+      setDataSource(result?.source || 'local');
+
+      setCurrentSong((prev) => {
+        if (!prev) return nextList[0] || null;
+        return (
+          nextList.find((item) => String(item.id) === String(prev.id)) ||
+          nextList[0] ||
+          null
+        );
+      });
+
+      setSelectedSong((prev) => {
+        if (!prev) return null;
+        return (
+          nextList.find((item) => String(item.id) === String(prev.id)) || null
+        );
+      });
+    } catch (err) {
+      setSyncError(err?.message || 'Không thể tải danh sách bài hát từ Firebase.');
+      setDataSource('local-fallback');
+    } finally {
+      setIsLoadingSongs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSongs();
+  }, [loadSongs]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) return undefined;
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setCurrentUser(user || null);
+      if (!user) {
+        setUserRole('guest');
+        setIsAdminOpen(false);
+        return;
+      }
+
+      try {
+        const profile = await ensureUserProfile(user);
+        const nextRole = profile?.role === 'admin' ? 'admin' : 'user';
+        setUserRole(nextRole);
+        if (nextRole !== 'admin') {
+          setIsAdminOpen(false);
+        }
+      } catch {
+        setUserRole('user');
+        setIsAdminOpen(false);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const isAdmin = userRole === 'admin';
+
+  const handleOpenAuth = useCallback((mode = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    if (!auth) return;
+    await signOut(auth);
+    setIsAdminOpen(false);
+  }, []);
 
   const handleTogglePlaySong = useCallback(
     (song) => {
-      const targetSong = song || currentSong || songsData[0];
+      const targetSong = song || currentSong || songs[0];
       if (!targetSong) return;
 
       if (currentSong?.id === targetSong.id) {
@@ -24,7 +121,7 @@ export default function App() {
       setCurrentTime(0);
       setIsPlaying(true);
     },
-    [currentSong]
+    [currentSong, songs]
   );
 
   const handlePauseAudio = useCallback(() => {
@@ -33,20 +130,28 @@ export default function App() {
 
   const handleOpenDetail = useCallback((song) => {
     if (!song) return;
+    setIsAdminOpen(false);
     setSelectedSong(song);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleBackToList = useCallback(() => {
+    setIsAdminOpen(false);
     setSelectedSong(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const handleOpenAdmin = useCallback(() => {
+    if (!isAdmin) return;
+    setIsAdminOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [isAdmin]);
+
   const handleNext = useCallback(() => {
-    if (!songsData.length || !currentSong) return;
-    const idx = songsData.findIndex((s) => s.id === currentSong.id);
-    const nextIdx = (idx + 1) % songsData.length;
-    const nextSong = songsData[nextIdx];
+    if (!songs.length || !currentSong) return;
+    const idx = songs.findIndex((s) => String(s.id) === String(currentSong.id));
+    const nextIdx = idx < 0 ? 0 : (idx + 1) % songs.length;
+    const nextSong = songs[nextIdx];
 
     setCurrentSong(nextSong);
     setCurrentTime(0);
@@ -54,13 +159,13 @@ export default function App() {
     if (selectedSong) {
       setSelectedSong(nextSong);
     }
-  }, [currentSong, selectedSong]);
+  }, [songs, currentSong, selectedSong]);
 
   const handlePrev = useCallback(() => {
-    if (!songsData.length || !currentSong) return;
-    const idx = songsData.findIndex((s) => s.id === currentSong.id);
-    const prevIdx = (idx - 1 + songsData.length) % songsData.length;
-    const prevSong = songsData[prevIdx];
+    if (!songs.length || !currentSong) return;
+    const idx = songs.findIndex((s) => String(s.id) === String(currentSong.id));
+    const prevIdx = idx < 0 ? 0 : (idx - 1 + songs.length) % songs.length;
+    const prevSong = songs[prevIdx];
 
     setCurrentSong(prevSong);
     setCurrentTime(0);
@@ -68,26 +173,62 @@ export default function App() {
     if (selectedSong) {
       setSelectedSong(prevSong);
     }
-  }, [currentSong, selectedSong]);
+  }, [songs, currentSong, selectedSong]);
 
   const isSelectedSongCurrent =
     Boolean(selectedSong) &&
     Boolean(currentSong) &&
-    currentSong.id === selectedSong.id;
+    String(currentSong.id) === String(selectedSong.id);
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900 pb-28 flex flex-col">
       <Header
-        totalSongs={songsData.length}
+        totalSongs={songs.length}
         currentSong={currentSong}
         selectedSong={selectedSong}
         isPlaying={isPlaying}
+        isAdminOpen={isAdminOpen}
+        isAdmin={isAdmin}
+        currentUser={currentUser}
+        userRole={userRole}
+        dataSource={dataSource}
         onBackToList={handleBackToList}
         onOpenDetail={handleOpenDetail}
+        onOpenAdmin={handleOpenAdmin}
+        onOpenAuth={handleOpenAuth}
+        onLogout={handleLogout}
       />
 
+      {syncError && (
+        <div className="max-w-5xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-amber-50 border border-amber-400/60 px-4 py-2.5 text-xs text-amber-950 flex items-center justify-between gap-3">
+            <span>{syncError}</span>
+            <button
+              type="button"
+              onClick={loadSongs}
+              className="font-bold underline shrink-0 cursor-pointer"
+            >
+              Thử lại
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1">
-        {selectedSong ? (
+        {isLoadingSongs && songs.length === 0 ? (
+          <div className="max-w-5xl mx-auto px-4 py-12 text-center text-sm text-stone-600">
+            Đang đồng bộ danh sách bài hát...
+          </div>
+        ) : isAdminOpen && isAdmin ? (
+          <AdminPage
+            songs={songs}
+            dataSource={dataSource}
+            onSaved={async () => {
+              await loadSongs();
+            }}
+            onBack={() => setIsAdminOpen(false)}
+          />
+        ) : selectedSong ? (
           <SongDetailPage
             song={selectedSong}
             isCurrentSong={isSelectedSongCurrent}
@@ -99,7 +240,7 @@ export default function App() {
           />
         ) : (
           <SongListPage
-            songs={songsData}
+            songs={songs}
             currentSongId={currentSong?.id}
             isPlaying={isPlaying}
             onSelectSong={handleTogglePlaySong}
@@ -117,6 +258,12 @@ export default function App() {
         onNext={handleNext}
         onEnded={handleNext}
         onOpenDetail={handleOpenDetail}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
       />
     </div>
   );
