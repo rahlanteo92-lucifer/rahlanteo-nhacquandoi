@@ -47,7 +47,6 @@ Toàn nô lệ vùng đứng lên đi.
 Nay mai cuộc đời của toàn dần khác xưa
 Bao nhiêu lợi quyền ắt qua tay mình.
 
-Điệp khúc:
 Đấu tranh này là trận cuối cùng
 Kết đoàn lại để ngày mai
 Lanh-téc-na-xi-on-na-lơ
@@ -100,7 +99,7 @@ Nước non Việt Nam ta vững bền`
     year: 1947,
     history: "Ca khúc kinh điển ngợi ca công lao vĩ đại của Chủ tịch Hồ Chí Minh đối với sự nghiệp giải phóng dân tộc.",
     meaning: "Tôn vinh tư tưởng, đạo đức và sự dẫn dắt của Chủ tịch Hồ Chí Minh, khơi dậy lòng biết ơn sâu sắc và niềm tin vào con đường độc lập, hòa bình.",
-    lyrics: `1. Sao vàng phấp phới ánh hồng sáng tươi
+    lyrics: `Sao vàng phấp phới ánh hồng sáng tươi
 Toàn Việt Nam đón chào ngày mới
 Hồ Chí Minh dắt toàn dân nước ta
 Vững bền tranh đấu cho đời chúng ta
@@ -108,7 +107,7 @@ Hồ Chí Minh muôn năm!
 Giải phóng cho nhân dân
 Xây dựng non nước Việt Nam.
 
-2. Tiếng Người tha thiết kêu gọi bốn phương
+Tiếng Người tha thiết kêu gọi bốn phương
 Cờ vùng lên quân thù gục xuống
 Hồ Chí Minh sáng ngời gương đấu tranh
 Vững bền đưa chúng ta vượt khó khăn
@@ -116,7 +115,7 @@ Hồ Chí Minh muôn năm!
 Chỉ lối cho nhân dân
 Đến ngày chiến thắng vẻ vang.
 
-3. Muôn lòng sung sướng muôn lời hát ca
+Muôn lòng sung sướng muôn lời hát ca
 Trời Việt Nam hoà bình nở hoa
 Hồ Chí Minh muốn toàn dân sướng vui
 Vững bền xây đắp nên đời thắm tươi

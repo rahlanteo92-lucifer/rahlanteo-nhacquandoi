@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Save,
@@ -12,6 +12,9 @@ import {
   FileText,
   Sparkles,
   Trash2,
+  Play,
+  Pause,
+  Flag,
 } from 'lucide-react';
 import {
   saveSongToFirebase,
@@ -39,7 +42,7 @@ function rebuildTimedLyricsFromText(lyricsText, durationStr) {
   const totalSec = parseDurationToSeconds(durationStr);
   const step = totalSec / lines.length;
   return lines.map((text, index) => ({
-    time: Math.round(index * step),
+    time: Number((index * step).toFixed(1)),
     text,
   }));
 }
@@ -84,6 +87,13 @@ export default function AdminPage({
   const [isDeleting, setIsDeleting] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null); // { type: 'success' | 'error', text: string }
 
+  // Trình phát & bắt nhịp lời bài hát trực tiếp
+  const audioPreviewRef = useRef(null);
+  const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [stampedLyrics, setStampedLyrics] = useState([]);
+  const [stampCursor, setStampCursor] = useState(0);
+
   const activeSong = useMemo(
     () => songs.find((s) => String(s.id) === String(selectedId)) || null,
     [songs, selectedId]
@@ -111,6 +121,19 @@ export default function AdminPage({
       meaning: activeSong.meaning || '',
       lyrics: activeSong.lyrics || '',
     });
+
+    const existingTimed = Array.isArray(activeSong.timedLyrics)
+      ? activeSong.timedLyrics
+      : [];
+    setStampedLyrics(existingTimed);
+    setStampCursor(0);
+    setIsPreviewPlaying(false);
+    setPreviewTime(0);
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current.currentTime = 0;
+    }
+
     setStatusMessage(null);
   }, [activeSong]);
 
@@ -125,9 +148,88 @@ export default function AdminPage({
     );
   }, [songs, searchTerm]);
 
+  const lyricLinesForSync = useMemo(() => {
+    return String(form.lyrics || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }, [form.lyrics]);
+
   const handleFieldChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
+
+  const handleTogglePreviewAudio = () => {
+    const audio = audioPreviewRef.current;
+    if (!audio) return;
+    if (isPreviewPlaying) {
+      audio.pause();
+      setIsPreviewPlaying(false);
+    } else {
+      audio
+        .play()
+        .then(() => setIsPreviewPlaying(true))
+        .catch(() => {
+          setStatusMessage({
+            type: 'error',
+            text: 'Không thể phát tệp âm thanh. Hãy kiểm tra lại đường dẫn audioUrl.',
+          });
+        });
+    }
+  };
+
+  const handleStampCurrentLine = () => {
+    if (!lyricLinesForSync.length || stampCursor >= lyricLinesForSync.length) {
+      return;
+    }
+
+    const currentSec = Number(
+      (audioPreviewRef.current?.currentTime ?? previewTime ?? 0).toFixed(1)
+    );
+    const lineText = lyricLinesForSync[stampCursor];
+
+    setStampedLyrics((prev) => {
+      const base = lyricLinesForSync.map((text, idx) => ({
+        time:
+          prev[idx]?.time !== undefined
+            ? Number(prev[idx].time)
+            : Number((idx * 3.5).toFixed(1)),
+        text,
+      }));
+      base[stampCursor] = { time: currentSec, text: lineText };
+      return base;
+    });
+
+    setStampCursor((prev) => Math.min(lyricLinesForSync.length, prev + 1));
+  };
+
+  const handleResetStamps = () => {
+    setStampedLyrics([]);
+    setStampCursor(0);
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current.currentTime = 0;
+    }
+    setIsPreviewPlaying(false);
+    setPreviewTime(0);
+  };
+
+  // Phím tắt Space để bắt nhịp nhanh khi đang phát nhạc thử
+  useEffect(() => {
+    if (!isPreviewPlaying || !lyricLinesForSync.length) return;
+
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleStampCurrentLine();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleCreateNewDraft = () => {
     const maxNum = songs.reduce((max, item) => {
@@ -142,6 +244,8 @@ export default function AdminPage({
       title: '',
       audioUrl: `/audio/bai-hat-${nextId}.mp3`,
     });
+    setStampedLyrics([]);
+    setStampCursor(0);
     setStatusMessage(null);
   };
 
@@ -170,6 +274,10 @@ export default function AdminPage({
       meaning: original.meaning || '',
       lyrics: original.lyrics || '',
     });
+    setStampedLyrics(
+      Array.isArray(original.timedLyrics) ? original.timedLyrics : []
+    );
+    setStampCursor(0);
     setStatusMessage({
       type: 'success',
       text: `Đã nạp lại dữ liệu gốc của "${original.title}" vào biểu mẫu (bấm Lưu lên Firebase để ghi đè).`,
@@ -202,6 +310,7 @@ export default function AdminPage({
       setSelectedId(nextSelected);
       if (!nextSelected) {
         setForm(EMPTY_FORM);
+        setStampedLyrics([]);
       }
 
       setStatusMessage({
@@ -244,10 +353,21 @@ export default function AdminPage({
       String(existing.lyrics || '') !== String(form.lyrics || '') ||
       String(existing.duration || '') !== String(form.duration || '');
 
-    const nextTimedLyrics =
-      lyricsChanged || !Array.isArray(existing?.timedLyrics) || existing.timedLyrics.length === 0
-        ? rebuildTimedLyricsFromText(form.lyrics, form.duration)
-        : existing.timedLyrics;
+    const hasValidStamps =
+      Array.isArray(stampedLyrics) &&
+      stampedLyrics.length === lyricLinesForSync.length &&
+      stampedLyrics.length > 0;
+
+    const nextTimedLyrics = hasValidStamps
+      ? stampedLyrics.map((item, idx) => ({
+          time: Number(item.time) || 0,
+          text: lyricLinesForSync[idx],
+        }))
+      : lyricsChanged ||
+        !Array.isArray(existing?.timedLyrics) ||
+        existing.timedLyrics.length === 0
+      ? rebuildTimedLyricsFromText(form.lyrics, form.duration)
+      : existing.timedLyrics;
 
     const payload = {
       ...(existing || {}),
@@ -273,7 +393,7 @@ export default function AdminPage({
       setSelectedId(cleanId);
       setStatusMessage({
         type: 'success',
-        text: `Đã lưu "${cleanTitle}" (ID: ${cleanId}) lên Cloud Firestore thành công.`,
+        text: `Đã lưu "${cleanTitle}" (ID: ${cleanId}) kèm ${nextTimedLyrics.length} mốc lời Karaoke lên Cloud Firestore.`,
       });
       if (typeof onSaved === 'function') {
         await onSaved(cleanId);
@@ -304,7 +424,7 @@ export default function AdminPage({
             Biên tập &amp; Đồng bộ Firebase Firestore
           </h1>
           <p className="text-xs sm:text-sm text-green-100/80">
-            Cập nhật mã Karaoke YouTube, lời ca, hoàn cảnh sáng tác và ý nghĩa từng bài trực tiếp lên cơ sở dữ liệu.
+            Cập nhật mã Karaoke YouTube, khớp mốc lời ca theo nhạc, hoàn cảnh sáng tác và ý nghĩa từng bài.
           </p>
         </div>
 
@@ -423,7 +543,8 @@ export default function AdminPage({
                   {form.title ? `Chỉnh sửa: ${form.title}` : 'Thông tin bài hát'}
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Mã tài liệu Firestore: <strong className="text-stone-700">{form.id || '—'}</strong>
+                  Mã tài liệu Firestore:{' '}
+                  <strong className="text-stone-700">{form.id || '—'}</strong>
                 </p>
               </div>
             </div>
@@ -583,7 +704,8 @@ export default function AdminPage({
             />
             {previewYoutubeId && (
               <p className="text-[11px] text-stone-600">
-                ID chuẩn sẽ lưu: <strong className="text-green-950">{previewYoutubeId}</strong>
+                ID chuẩn sẽ lưu:{' '}
+                <strong className="text-green-950">{previewYoutubeId}</strong>
               </p>
             )}
           </div>
@@ -630,6 +752,99 @@ export default function AdminPage({
               className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm leading-relaxed focus:outline-none focus:border-green-900"
             />
           </div>
+
+          {/* Công cụ bắt nhịp lời bài hát trực tiếp theo nhạc */}
+          {form.audioUrl && lyricLinesForSync.length > 0 && (
+            <div className="rounded-2xl bg-green-950 text-amber-50 border border-amber-400/35 p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs sm:text-sm font-extrabold text-amber-300">
+                    Căn khớp mốc thời gian từng câu hát ({previewTime.toFixed(1)}s)
+                  </p>
+                  <p className="text-[11px] text-green-100/80">
+                    Bấm <strong>Phát nhạc</strong>, sau đó bấm <strong>“Khớp câu này”</strong> (hoặc phím <strong>Space</strong>) đúng lúc ca sĩ bắt đầu hát từng câu.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleTogglePreviewAudio}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-green-950 text-xs font-bold cursor-pointer"
+                  >
+                    {isPreviewPlaying ? <Pause size={14} /> : <Play size={14} />}
+                    <span>{isPreviewPlaying ? 'Tạm dừng' : 'Phát nhạc'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleResetStamps}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-amber-200 text-xs font-semibold cursor-pointer"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Làm lại</span>
+                  </button>
+                </div>
+              </div>
+
+              <audio
+                ref={audioPreviewRef}
+                src={form.audioUrl}
+                onTimeUpdate={(e) => setPreviewTime(e.currentTarget.currentTime)}
+                onEnded={() => setIsPreviewPlaying(false)}
+              />
+
+              <div className="rounded-xl bg-black/35 border border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {stampCursor < lyricLinesForSync.length
+                      ? `Câu sắp khớp (${stampCursor + 1}/${lyricLinesForSync.length}):`
+                      : 'Đã khớp xong toàn bộ lời bài hát!'}
+                  </span>
+                  <p className="text-sm font-bold text-white truncate mt-0.5">
+                    {stampCursor < lyricLinesForSync.length
+                      ? lyricLinesForSync[stampCursor]
+                      : 'Bấm "Lưu lên Firebase" ở phía trên để lưu mốc thời gian.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={stampCursor >= lyricLinesForSync.length}
+                  onClick={handleStampCurrentLine}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 disabled:opacity-40 text-amber-200 text-xs font-bold cursor-pointer shrink-0"
+                >
+                  <Flag size={14} />
+                  <span>Khớp câu này ({previewTime.toFixed(1)}s)</span>
+                </button>
+              </div>
+
+              {stampedLyrics.length > 0 && (
+                <div className="max-h-40 overflow-y-auto space-y-1 pr-1 text-xs">
+                  {lyricLinesForSync.map((line, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => setStampCursor(idx)}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
+                        idx === stampCursor
+                          ? 'bg-amber-400/20 text-amber-300 font-bold border border-amber-400/30'
+                          : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {idx + 1}. {line}
+                      </span>
+                      <span className="font-mono text-amber-300 shrink-0">
+                        {stampedLyrics[idx]?.time !== undefined
+                          ? `${Number(stampedLyrics[idx].time).toFixed(1)}s`
+                          : '--'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </form>
       </div>
     </section>

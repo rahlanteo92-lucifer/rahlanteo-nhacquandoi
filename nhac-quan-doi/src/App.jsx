@@ -9,6 +9,7 @@ import SongListPage from './pages/SongListPage';
 import SongDetailPage from './pages/SongDetailPage';
 import AudioPlayerBar from './components/AudioPlayerBar';
 import AdminPage from './pages/AdminPage';
+import ProfilePage from './pages/ProfilePage';
 import AuthModal from './components/AuthModal';
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   const [currentUser, setCurrentUser] = useState(null);
   const [userRole, setUserRole] = useState('guest'); // 'guest' | 'user' | 'admin'
@@ -76,6 +78,7 @@ export default function App() {
       if (!user) {
         setUserRole('guest');
         setIsAdminOpen(false);
+        setIsProfileOpen(false);
         return;
       }
 
@@ -106,6 +109,7 @@ export default function App() {
     if (!auth) return;
     await signOut(auth);
     setIsAdminOpen(false);
+    setIsProfileOpen(false);
   }, []);
 
   const handleTogglePlaySong = useCallback(
@@ -131,21 +135,33 @@ export default function App() {
   const handleOpenDetail = useCallback((song) => {
     if (!song) return;
     setIsAdminOpen(false);
+    setIsProfileOpen(false);
     setSelectedSong(song);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleBackToList = useCallback(() => {
     setIsAdminOpen(false);
+    setIsProfileOpen(false);
     setSelectedSong(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleOpenAdmin = useCallback(() => {
     if (!isAdmin) return;
+    setIsProfileOpen(false);
+    setSelectedSong(null);
     setIsAdminOpen(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [isAdmin]);
+
+  const handleOpenProfile = useCallback(() => {
+    if (!currentUser) return;
+    setIsAdminOpen(false);
+    setSelectedSong(null);
+    setIsProfileOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentUser]);
 
   const handleNext = useCallback(() => {
     if (!songs.length || !currentSong) return;
@@ -188,6 +204,7 @@ export default function App() {
         selectedSong={selectedSong}
         isPlaying={isPlaying}
         isAdminOpen={isAdminOpen}
+        isProfileOpen={isProfileOpen}
         isAdmin={isAdmin}
         currentUser={currentUser}
         userRole={userRole}
@@ -195,6 +212,7 @@ export default function App() {
         onBackToList={handleBackToList}
         onOpenDetail={handleOpenDetail}
         onOpenAdmin={handleOpenAdmin}
+        onOpenProfile={handleOpenProfile}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
       />
@@ -219,6 +237,17 @@ export default function App() {
           <div className="max-w-5xl mx-auto px-4 py-12 text-center text-sm text-stone-600">
             Đang đồng bộ danh sách bài hát...
           </div>
+        ) : isProfileOpen && currentUser ? (
+          <ProfilePage
+            currentUser={currentUser}
+            userRole={userRole}
+            onProfileUpdated={(newName) => {
+              setCurrentUser((prev) =>
+                prev ? { ...prev, displayName: newName } : prev
+              );
+            }}
+            onBack={handleBackToList}
+          />
         ) : isAdminOpen && isAdmin ? (
           <AdminPage
             songs={songs}
@@ -226,7 +255,7 @@ export default function App() {
             onSaved={async () => {
               await loadSongs();
             }}
-            onBack={() => setIsAdminOpen(false)}
+            onBack={handleBackToList}
           />
         ) : selectedSong ? (
           <SongDetailPage

@@ -16,6 +16,7 @@ export default function Header({
   selectedSong = null,
   isPlaying = false,
   isAdminOpen = false,
+  isProfileOpen = false,
   isAdmin = false,
   currentUser = null,
   userRole = 'guest',
@@ -23,6 +24,7 @@ export default function Header({
   onBackToList,
   onOpenDetail,
   onOpenAdmin,
+  onOpenProfile,
   onOpenAuth,
   onLogout,
 }) {
@@ -31,6 +33,8 @@ export default function Header({
     currentUser?.displayName ||
     currentUser?.email ||
     (effectiveRole === 'admin' ? 'Quản trị viên' : 'Người dùng');
+
+  const hasSubView = Boolean(selectedSong || isAdminOpen || isProfileOpen);
 
   return (
     <header className="sticky top-0 z-30 bg-green-950 text-white border-b border-amber-400/35 shadow-md">
@@ -60,7 +64,11 @@ export default function Header({
               </div>
 
               <p className="text-[11px] text-green-100/75 truncate">
-                {isPlaying && currentSong
+                {isProfileOpen
+                  ? 'Thông tin tài khoản & bảo mật mật khẩu'
+                  : isAdminOpen
+                  ? 'Khu vực biên tập & quản trị dữ liệu'
+                  : isPlaying && currentSong
                   ? `Đang phát: ${currentSong.title}`
                   : selectedSong
                   ? `Đang xem: ${selectedSong.title}`
@@ -72,7 +80,7 @@ export default function Header({
 
         {/* Cụm điều hướng & tài khoản */}
         <div className="flex flex-wrap items-center gap-2">
-          {(selectedSong || isAdminOpen) && (
+          {hasSubView && (
             <button
               type="button"
               onClick={onBackToList}
@@ -83,7 +91,7 @@ export default function Header({
             </button>
           )}
 
-          {selectedSong && onOpenDetail && !isAdminOpen && (
+          {selectedSong && onOpenDetail && !isAdminOpen && !isProfileOpen && (
             <button
               type="button"
               onClick={() => onOpenDetail(selectedSong)}
@@ -110,13 +118,28 @@ export default function Header({
 
           {currentUser ? (
             <div className="flex items-center gap-2 pl-1">
-              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/30 border border-white/10 text-xs">
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                title="Xem thông tin tài khoản & đổi mật khẩu"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs transition cursor-pointer ${
+                  isProfileOpen
+                    ? 'bg-amber-400 text-green-950 border-amber-300 font-bold'
+                    : 'bg-black/30 hover:bg-black/45 border-white/10 text-white'
+                }`}
+              >
                 {isAdmin ? (
-                  <ShieldCheck size={15} className="text-amber-300 shrink-0" />
+                  <ShieldCheck
+                    size={15}
+                    className={isProfileOpen ? 'text-green-950' : 'text-amber-300'}
+                  />
                 ) : (
-                  <UserCheck size={15} className="text-emerald-300 shrink-0" />
+                  <UserCheck
+                    size={15}
+                    className={isProfileOpen ? 'text-green-950' : 'text-emerald-300'}
+                  />
                 )}
-                <span className="max-w-[150px] truncate font-medium text-white">
+                <span className="max-w-[120px] sm:max-w-[150px] truncate font-medium">
                   {accountLabel}
                 </span>
                 <span
@@ -128,7 +151,7 @@ export default function Header({
                 >
                   {isAdmin ? 'Admin' : 'User'}
                 </span>
-              </div>
+              </button>
 
               {onLogout && (
                 <button

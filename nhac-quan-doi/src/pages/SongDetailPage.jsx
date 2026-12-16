@@ -15,15 +15,11 @@ import {
   ZoomOut,
   Music,
   Sparkles,
-  Mic2,
-  ChevronUp,
-  ChevronDown,
-  Volume2,
-  VolumeX,
   Tv,
   StepBack,
   StepForward,
   RotateCcw,
+  Radio,
 } from 'lucide-react';
 
 const CUSTOM_YT_STORAGE_KEY = 'kho_nhac_quan_doi_custom_youtube_ids';
@@ -71,6 +67,24 @@ function writeCustomYoutubeId(songId, videoId) {
   }
 }
 
+function parseDurationToSeconds(durationStr, fallbackLinesCount = 20) {
+  if (typeof durationStr === 'string' && durationStr.includes(':')) {
+    const parts = durationStr.split(':').map(Number);
+    if (parts.length === 2 && !parts.some(Number.isNaN)) {
+      const total = parts[0] * 60 + parts[1];
+      if (total > 0) return total;
+    }
+  }
+  return Math.max(60, fallbackLinesCount * 4);
+}
+
+function formatSeconds(sec) {
+  const safe = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export default function SongDetailPage({
   song,
   isCurrentSong = false,
@@ -82,14 +96,13 @@ export default function SongDetailPage({
 }) {
   const [copied, setCopied] = useState(false);
   const [fontSizeIndex, setFontSizeIndex] = useState(1); // 0: nhỏ, 1: vừa, 2: lớn
-  const [practiceMode, setPracticeMode] = useState(false);
-  const [activeStanzaIndex, setActiveStanzaIndex] = useState(0);
 
-  // Chế độ Karaoke lời chữ
+  // Chế độ Karaoke lời chữ khớp nhạc
   const [karaokeMode, setKaraokeMode] = useState(false);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
+  const [lineProgress, setLineProgress] = useState(0); // 0..100% trong câu hiện tại
   const [autoAdvanceLine, setAutoAdvanceLine] = useState(false);
-  const [secondsPerLine, setSecondsPerLine] = useState(3.2);
+  const [secondsPerLine, setSecondsPerLine] = useState(3.5);
   const [syncWithAudio, setSyncWithAudio] = useState(true);
   const activeLineRef = useRef(null);
 
@@ -100,20 +113,6 @@ export default function SongDetailPage({
   const [hasSavedCustomYoutube, setHasSavedCustomYoutube] = useState(false);
   const [youtubeNotice, setYoutubeNotice] = useState('');
 
-  // Máy gõ nhịp hỗ trợ giữ nhịp tập hát
-  const [metronomeOn, setMetronomeOn] = useState(false);
-  const [bpm, setBpm] = useState(96);
-  const [beatCount, setBeatCount] = useState(0);
-  const audioCtxRef = useRef(null);
-
-  const stanzas = useMemo(() => {
-    if (!song?.lyrics) return [];
-    return song.lyrics
-      .split(/\n\s*\n/)
-      .map((block) => block.trim())
-      .filter(Boolean);
-  }, [song?.lyrics]);
-
   const lyricLines = useMemo(() => {
     if (!song?.lyrics) return [];
     return song.lyrics
@@ -122,29 +121,63 @@ export default function SongDetailPage({
       .filter(Boolean);
   }, [song?.lyrics]);
 
+  // Xây dựng danh sách dòng có mốc thời gian khớp nhạc
   const syncedLines = useMemo(() => {
+    const totalSec = parseDurationToSeconds(song?.duration, lyricLines.length);
+
     if (Array.isArray(song?.timedLyrics) && song.timedLyrics.length > 0) {
-      return song.timedLyrics;
+      const normalized = song.timedLyrics
+        .map((item, idx) => ({
+          time: Math.max(0, Number(item?.time) || 0),
+          text: String(item?.text ?? lyricLines[idx] ?? '').trim(),
+        }))
+        .filter((item) => item.text.length > 0);
+
+      if (normalized.length > 0) {
+        return normalized.map((item, idx) => {
+          const nextTime =
+            idx < normalized.length - 1
+              ? Math.max(item.time + 0.5, normalized[idx + 1].time)
+              : Math.max(item.time + 3, totalSec);
+          return {
+            ...item,
+            endTime: nextTime,
+          };
+        });
+      }
     }
 
     if (!lyricLines.length) return [];
 
-    const parts = (song?.duration || '03:30').split(':').map(Number);
-    const totalSec =
-      parts.length === 2 && !parts.some(Number.isNaN)
-        ? parts[0] * 60 + parts[1]
-        : lyricLines.length * 4;
-    const step = totalSec / lyricLines.length;
+    // Dành khoảng 4% thời lượng đầu cho dạo nhạc mở đầu nếu bài dài >= 60s
+    const introOffset = totalSec >= 60 ? Math.min(4, Math.round(totalSec * 0.03)) : 0;
+    const usableDuration = Math.max(lyricLines.length * 1.5, totalSec - introOffset);
+    const step = usableDuration / lyricLines.length;
 
-    return lyricLines.map((text, idx) => ({
-      time: Math.round(idx * step),
-      text,
-    }));
+    return lyricLines.map((text, idx) => {
+      const startTime = Number((introOffset + idx * step).toFixed(2));
+      const endTime =
+        idx < lyricLines.length - 1
+          ? Number((introOffset + (idx + 1) * step).toFixed(2))
+          : Number(totalSec.toFixed(2));
+      return {
+        time: startTime,
+        endTime: Math.max(startTime + 0.5, endTime),
+        text,
+      };
+    });
   }, [song?.timedLyrics, song?.duration, lyricLines]);
 
+  const displayLines = useMemo(() => {
+    if (syncedLines.length > 0) {
+      return syncedLines.map((item) => item.text);
+    }
+    return lyricLines;
+  }, [syncedLines, lyricLines]);
+
   useEffect(() => {
-    setActiveStanzaIndex(0);
     setActiveLineIndex(0);
+    setLineProgress(0);
     setAutoAdvanceLine(false);
     setSyncWithAudio(true);
     setYoutubeKaraokeOpen(false);
@@ -164,22 +197,34 @@ export default function SongDetailPage({
     }
   }, [song?.id, song?.youtubeId, song?.youtubeUrl]);
 
-  // Đồng bộ dòng Karaoke theo thời gian thực của file audio MP3
+  // Khớp dòng Karaoke theo thời gian thực của nhạc đang phát
   useEffect(() => {
-    if (!karaokeMode || !syncWithAudio || !isCurrentSong || !syncedLines.length) {
+    if (!karaokeMode || !syncWithAudio || !syncedLines.length) {
       return;
     }
 
+    if (!isCurrentSong) {
+      setLineProgress(0);
+      return;
+    }
+
+    const safeTime = Math.max(0, Number(currentTime) || 0);
     let matchedIndex = 0;
+
     for (let i = 0; i < syncedLines.length; i += 1) {
-      if (currentTime >= syncedLines[i].time) {
+      if (safeTime >= syncedLines[i].time) {
         matchedIndex = i;
       } else {
         break;
       }
     }
 
+    const currentEntry = syncedLines[matchedIndex];
+    const span = Math.max(0.5, (currentEntry?.endTime ?? currentEntry.time + 3) - currentEntry.time);
+    const pct = Math.min(100, Math.max(0, ((safeTime - currentEntry.time) / span) * 100));
+
     setActiveLineIndex(matchedIndex);
+    setLineProgress(pct);
   }, [karaokeMode, syncWithAudio, isCurrentSong, currentTime, syncedLines]);
 
   // Tự động cuộn dòng Karaoke đang hát vào giữa khung nhìn
@@ -192,112 +237,49 @@ export default function SongDetailPage({
     }
   }, [activeLineIndex, karaokeMode]);
 
-  // Tự động chuyển dòng khi bật AutoAdvance trong Karaoke
+  // Tự động chuyển dòng khi bật AutoAdvance thủ công
   useEffect(() => {
-    if (!karaokeMode || !autoAdvanceLine || lyricLines.length <= 1) return;
+    if (!karaokeMode || !autoAdvanceLine || displayLines.length <= 1) return;
 
     const timer = window.setInterval(() => {
       setActiveLineIndex((prev) => {
-        if (prev >= lyricLines.length - 1) {
+        if (prev >= displayLines.length - 1) {
           setAutoAdvanceLine(false);
           return prev;
         }
         return prev + 1;
       });
+      setLineProgress(0);
     }, Math.max(1000, Math.round(secondsPerLine * 1000)));
 
     return () => window.clearInterval(timer);
-  }, [karaokeMode, autoAdvanceLine, secondsPerLine, lyricLines.length]);
+  }, [karaokeMode, autoAdvanceLine, secondsPerLine, displayLines.length]);
 
   // Hỗ trợ phím mũi tên Lên/Xuống để nhảy dòng karaoke nhanh
   useEffect(() => {
-    if (!karaokeMode || !lyricLines.length) return;
+    if (!karaokeMode || !displayLines.length) return;
 
     const onKeyDown = (e) => {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSyncWithAudio(false);
-        setActiveLineIndex((prev) => Math.min(lyricLines.length - 1, prev + 1));
+        setAutoAdvanceLine(false);
+        setLineProgress(0);
+        setActiveLineIndex((prev) => Math.min(displayLines.length - 1, prev + 1));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSyncWithAudio(false);
+        setAutoAdvanceLine(false);
+        setLineProgress(0);
         setActiveLineIndex((prev) => Math.max(0, prev - 1));
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [karaokeMode, lyricLines.length]);
+  }, [karaokeMode, displayLines.length]);
 
-  // Phát tiếng tick nhịp gọn nhẹ bằng Web Audio API khi bật máy gõ nhịp
-  useEffect(() => {
-    if (!metronomeOn) {
-      setBeatCount(0);
-      return;
-    }
-
-    const AudioContextClass =
-      window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-
-    if (!audioCtxRef.current) {
-      audioCtxRef.current = new AudioContextClass();
-    }
-    if (audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
-    }
-
-    let step = 0;
-    const playTick = () => {
-      const ctx = audioCtxRef.current;
-      if (!ctx) return;
-
-      const isDownbeat = step % 4 === 0;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'sine';
-      osc.frequency.value = isDownbeat ? 880 : 620;
-
-      const now = ctx.currentTime;
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(
-        isDownbeat ? 0.14 : 0.08,
-        now + 0.008
-      );
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(now);
-      osc.stop(now + 0.08);
-
-      setBeatCount((step % 4) + 1);
-      step += 1;
-    };
-
-    playTick();
-    const intervalMs = Math.max(300, Math.round((60 / bpm) * 1000));
-    const timer = window.setInterval(playTick, intervalMs);
-
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [metronomeOn, bpm]);
-
-  useEffect(() => {
-    return () => {
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
-    };
-  }, []);
-
-  const isFocusedReadingMode = practiceMode || karaokeMode;
-
-  const fontSizeClasses = isFocusedReadingMode
+  const fontSizeClasses = karaokeMode
     ? [
         'text-lg leading-9',
         'text-xl sm:text-2xl leading-10',
@@ -359,23 +341,13 @@ export default function SongDetailPage({
     setKaraokeMode((prev) => {
       const next = !prev;
       if (next) {
-        setPracticeMode(false);
         setYoutubeKaraokeOpen(false);
-        setActiveLineIndex(0);
         setSyncWithAudio(true);
-      } else {
         setAutoAdvanceLine(false);
-      }
-      return next;
-    });
-  };
-
-  const handleTogglePractice = () => {
-    setPracticeMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setKaraokeMode(false);
-        setYoutubeKaraokeOpen(false);
+        if (!isCurrentSong && onTogglePlay) {
+          onTogglePlay(song);
+        }
+      } else {
         setAutoAdvanceLine(false);
       }
       return next;
@@ -387,7 +359,6 @@ export default function SongDetailPage({
       const next = !prev;
       if (next) {
         setKaraokeMode(false);
-        setPracticeMode(false);
         setAutoAdvanceLine(false);
         if (activePlaying && onPauseAudio) {
           onPauseAudio();
@@ -428,6 +399,8 @@ export default function SongDetailPage({
         : 'Đã xóa link tùy chỉnh của bài hát này.'
     );
   };
+
+  const activeTimedInfo = syncedLines[activeLineIndex] || null;
 
   return (
     <section className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-6">
@@ -472,19 +445,6 @@ export default function SongDetailPage({
           >
             <Tv size={16} />
             <span>{karaokeMode ? 'Đang bật Karaoke chữ' : 'Karaoke chữ'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleTogglePractice}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition shadow-xs cursor-pointer ${
-              practiceMode
-                ? 'bg-red-700 text-amber-200 ring-2 ring-amber-400/60'
-                : 'bg-green-950 text-amber-300 hover:bg-green-900'
-            }`}
-          >
-            <Mic2 size={16} />
-            <span>{practiceMode ? 'Đang bật Tập Hát' : 'Chế độ Tập Hát'}</span>
           </button>
 
           <span className="hidden xl:inline-flex items-center gap-1.5 text-xs font-medium text-stone-500">
@@ -537,25 +497,6 @@ export default function SongDetailPage({
             </div>
           </div>
 
-          {/* <form
-            onSubmit={handleSaveCustomYoutube}
-            className="flex flex-col sm:flex-row gap-2"
-          >
-            <input
-              type="text"
-              value={customYoutubeInput}
-              onChange={(e) => setCustomYoutubeInput(e.target.value)}
-              placeholder="Dán link hoặc ID video Karaoke YouTube để lưu cho bài này (VD: https://youtu.be/...)"
-              className="flex-1 px-3.5 py-2 rounded-xl bg-black/40 border border-amber-400/30 text-xs sm:text-sm text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-300"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-amber-200 text-xs sm:text-sm font-bold transition cursor-pointer shrink-0"
-            >
-              Lưu &amp; phát
-            </button>
-          </form> */}
-
           {youtubeNotice && (
             <p className="text-xs text-amber-200/95 bg-black/30 border border-amber-400/20 rounded-xl px-3.5 py-2">
               {youtubeNotice}
@@ -579,14 +520,14 @@ export default function SongDetailPage({
                 Chưa có ID video Karaoke YouTube cho bài hát này.
               </p>
               <p className="text-xs text-stone-300">
-                Bấm <strong>“Tìm beat trên YouTube ↗”</strong>, sao chép link video rồi dán vào ô phía trên để lưu và phát ngay.
+                Bấm <strong>“Tìm beat trên YouTube ↗”</strong> để mở danh sách beat phù hợp cho tác phẩm.
               </p>
             </div>
           )}
         </div>
       )}
 
-      {/* Bảng điều khiển Chế độ Karaoke lời chữ */}
+      {/* Bảng điều khiển Chế độ Karaoke lời chữ khớp nhạc */}
       {karaokeMode && (
         <div className="rounded-2xl bg-gradient-to-r from-green-950 via-stone-950 to-green-950 text-amber-50 border border-amber-400/45 p-4 sm:p-5 shadow-lg space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -599,12 +540,16 @@ export default function SongDetailPage({
                   Màn Hình Karaoke — {song.title}
                 </h2>
                 <p className="text-xs text-stone-300">
-                  Tự động khớp theo file audio khi đang phát, hoặc nhấp dòng / dùng phím ↑ ↓ để chọn
+                  {syncWithAudio && isCurrentSong
+                    ? `Đang khớp nhạc (${formatSeconds(currentTime)}) • ${
+                        activeTimedInfo ? `Mốc câu: ${formatSeconds(activeTimedInfo.time)}` : ''
+                      }`
+                    : 'Nhấp vào câu bất kỳ hoặc dùng phím ↑ ↓ để chọn nhanh'}
                 </p>
               </div>
             </div>
 
-            {lyricLines.length > 0 && (
+            {displayLines.length > 0 && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -612,6 +557,7 @@ export default function SongDetailPage({
                     setSyncWithAudio(false);
                     setAutoAdvanceLine(false);
                     setActiveLineIndex(0);
+                    setLineProgress(0);
                   }}
                   title="Về dòng đầu tiên"
                   className="p-2 rounded-lg bg-white/10 hover:bg-white/15 text-amber-200 transition cursor-pointer"
@@ -624,6 +570,7 @@ export default function SongDetailPage({
                   onClick={() => {
                     setSyncWithAudio(false);
                     setAutoAdvanceLine(false);
+                    setLineProgress(0);
                     setActiveLineIndex((prev) => Math.max(0, prev - 1));
                   }}
                   disabled={activeLineIndex === 0}
@@ -634,7 +581,7 @@ export default function SongDetailPage({
                 </button>
 
                 <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-amber-400/25 text-xs font-bold text-amber-300 tabular-nums">
-                  Dòng {activeLineIndex + 1} / {lyricLines.length}
+                  Dòng {activeLineIndex + 1} / {displayLines.length}
                 </span>
 
                 <button
@@ -642,11 +589,12 @@ export default function SongDetailPage({
                   onClick={() => {
                     setSyncWithAudio(false);
                     setAutoAdvanceLine(false);
+                    setLineProgress(0);
                     setActiveLineIndex((prev) =>
-                      Math.min(lyricLines.length - 1, prev + 1)
+                      Math.min(displayLines.length - 1, prev + 1)
                     );
                   }}
-                  disabled={activeLineIndex === lyricLines.length - 1}
+                  disabled={activeLineIndex === displayLines.length - 1}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-40 text-xs font-semibold text-amber-200 transition cursor-pointer"
                 >
                   Dòng sau
@@ -663,17 +611,23 @@ export default function SongDetailPage({
                 onClick={() => {
                   setSyncWithAudio((prev) => {
                     const next = !prev;
-                    if (next) setAutoAdvanceLine(false);
+                    if (next) {
+                      setAutoAdvanceLine(false);
+                      if (!isCurrentSong && onTogglePlay) {
+                        onTogglePlay(song);
+                      }
+                    }
                     return next;
                   });
                 }}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   syncWithAudio
-                    ? 'bg-emerald-500 text-green-950'
+                    ? 'bg-emerald-400 text-green-950'
                     : 'bg-white/10 hover:bg-white/15 text-amber-200'
                 }`}
               >
-                <span>{syncWithAudio ? 'Đang khớp theo nhạc' : 'Tự do chọn dòng'}</span>
+                <Radio size={14} />
+                <span>{syncWithAudio ? 'Đang khớp theo nhạc' : 'Khớp lại theo nhạc'}</span>
               </button>
 
               <button
@@ -703,146 +657,37 @@ export default function SongDetailPage({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-amber-200 transition cursor-pointer"
               >
                 {activePlaying ? <Pause size={15} /> : <Play size={15} />}
-                <span>{activePlaying ? 'Tạm dừng nhạc' : 'Phát nhạc nền'}</span>
+                <span>{activePlaying ? 'Tạm dừng nhạc' : 'Phát nhạc'}</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              <label
-                htmlFor="line-speed-range"
-                className="text-xs font-semibold text-amber-200 tabular-nums"
-              >
-                Nhịp chuyển dòng:{' '}
-                <strong className="text-amber-300">{secondsPerLine}s</strong>
-              </label>
-              <input
-                id="line-speed-range"
-                type="range"
-                min={1.5}
-                max={7}
-                step={0.5}
-                value={secondsPerLine}
-                onChange={(e) => setSecondsPerLine(Number(e.target.value))}
-                className="w-28 sm:w-36 accent-amber-400 cursor-pointer"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bảng điều khiển Chế độ Tập Hát khi bật */}
-      {practiceMode && (
-        <div className="rounded-2xl bg-green-950 text-amber-50 border border-amber-400/40 p-4 sm:p-5 shadow-md space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-red-700 text-amber-300 flex items-center justify-center">
-                <Mic2 size={18} />
-              </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-amber-300">
-                  Bảng Hỗ Trợ Tập Hát Tập Thể
-                </h2>
-                <p className="text-xs text-green-100/80">
-                  Chuyển từng khổ ca từ và bật nhịp gõ đều bước để tập đồng thanh
-                </p>
-              </div>
-            </div>
-
-            {stanzas.length > 0 && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveStanzaIndex((prev) => Math.max(0, prev - 1))
-                  }
-                  disabled={activeStanzaIndex === 0}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-40 text-xs font-semibold text-amber-200 transition cursor-pointer"
+            {!syncWithAudio && (
+              <div className="flex items-center gap-3">
+                <label
+                  htmlFor="line-speed-range"
+                  className="text-xs font-semibold text-amber-200 tabular-nums"
                 >
-                  <ChevronUp size={15} />
-                  Khổ trước
-                </button>
-
-                <span className="px-2.5 py-1 rounded-lg bg-black/30 text-xs font-bold text-amber-300 tabular-nums">
-                  Khổ {activeStanzaIndex + 1} / {stanzas.length}
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveStanzaIndex((prev) =>
-                      Math.min(stanzas.length - 1, prev + 1)
-                    )
-                  }
-                  disabled={activeStanzaIndex === stanzas.length - 1}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-40 text-xs font-semibold text-amber-200 transition cursor-pointer"
-                >
-                  Khổ sau
-                  <ChevronDown size={15} />
-                </button>
+                  Tốc độ tự chạy:{' '}
+                  <strong className="text-amber-300">{secondsPerLine}s</strong>
+                </label>
+                <input
+                  id="line-speed-range"
+                  type="range"
+                  min={1.5}
+                  max={7}
+                  step={0.5}
+                  value={secondsPerLine}
+                  onChange={(e) => setSecondsPerLine(Number(e.target.value))}
+                  className="w-28 sm:w-36 accent-amber-400 cursor-pointer"
+                />
               </div>
             )}
-          </div>
-
-          <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setMetronomeOn((prev) => !prev)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  metronomeOn
-                    ? 'bg-amber-400 text-green-950'
-                    : 'bg-white/10 hover:bg-white/15 text-amber-200'
-                }`}
-              >
-                {metronomeOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                <span>{metronomeOn ? 'Tắt nhịp gõ' : 'Bật nhịp gõ'}</span>
-              </button>
-
-              <div className="flex items-center gap-1.5" aria-label="Đèn báo phách nhịp">
-                {[1, 2, 3, 4].map((beat) => {
-                  const activeBeat = metronomeOn && beatCount === beat;
-                  return (
-                    <span
-                      key={beat}
-                      className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center border transition-all ${
-                        activeBeat
-                          ? beat === 1
-                            ? 'bg-red-600 border-amber-300 text-white scale-110'
-                            : 'bg-amber-400 border-amber-200 text-green-950 scale-110'
-                          : 'bg-black/30 border-white/15 text-stone-400'
-                      }`}
-                    >
-                      {beat}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <label
-                htmlFor="bpm-range"
-                className="text-xs font-semibold text-amber-200 tabular-nums"
-              >
-                Tốc độ: <strong className="text-amber-300">{bpm} BPM</strong>
-              </label>
-              <input
-                id="bpm-range"
-                type="range"
-                min={60}
-                max={140}
-                step={2}
-                value={bpm}
-                onChange={(e) => setBpm(Number(e.target.value))}
-                className="w-28 sm:w-36 accent-amber-400 cursor-pointer"
-              />
-            </div>
           </div>
         </div>
       )}
 
       {/* HERO BANNER */}
-      {!isFocusedReadingMode && (
+      {!karaokeMode && (
         <div className="relative overflow-hidden rounded-3xl bg-green-950 border border-amber-500/30 shadow-lg">
           <div
             className="absolute inset-0 bg-cover bg-center opacity-25 scale-110 blur-xl pointer-events-none"
@@ -966,10 +811,10 @@ export default function SongDetailPage({
       {/* NỘI DUNG CHÍNH */}
       <div
         className={`grid grid-cols-1 ${
-          isFocusedReadingMode ? 'lg:grid-cols-1' : 'lg:grid-cols-12'
+          karaokeMode ? 'lg:grid-cols-1' : 'lg:grid-cols-12'
         } gap-6 items-start`}
       >
-        {!isFocusedReadingMode && (
+        {!karaokeMode && (
           <div className="lg:col-span-5 space-y-6">
             <article className="bg-gradient-to-b from-amber-50 to-orange-50/40 rounded-3xl border border-amber-500/30 p-6 sm:p-7 shadow-xs relative overflow-hidden">
               <div className="flex items-center gap-2.5 pb-4 mb-4 border-b border-amber-500/20">
@@ -1022,7 +867,7 @@ export default function SongDetailPage({
 
         <article
           className={`${
-            isFocusedReadingMode ? 'w-full' : 'lg:col-span-7'
+            karaokeMode ? 'w-full' : 'lg:col-span-7'
           } bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 shadow-xs`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-stone-100">
@@ -1032,18 +877,12 @@ export default function SongDetailPage({
               </div>
               <div>
                 <h2 className="text-base font-bold text-green-950">
-                  {karaokeMode
-                    ? `Karaoke — ${song.title}`
-                    : practiceMode
-                    ? `Lời bài hát — ${song.title}`
-                    : 'Lời bài hát'}
+                  {karaokeMode ? `Karaoke — ${song.title}` : 'Lời bài hát'}
                 </h2>
                 <p className="text-xs text-stone-500">
                   {karaokeMode
-                    ? 'Dòng chữ sáng vàng là câu đang hát'
-                    : practiceMode
-                    ? 'Nhấp vào từng khổ để đánh dấu khổ đang tập hát'
-                    : 'Văn bản chuẩn phục vụ sinh hoạt & tập hát'}
+                    ? 'Câu sáng vàng là câu đang khớp theo nhịp nhạc'
+                    : 'Văn bản chuẩn phục vụ sinh hoạt & biểu diễn'}
                 </p>
               </div>
             </div>
@@ -1093,11 +932,13 @@ export default function SongDetailPage({
             </div>
           </div>
 
-          {karaokeMode && lyricLines.length > 0 ? (
+          {karaokeMode && displayLines.length > 0 ? (
             <div className="rounded-3xl bg-gradient-to-b from-green-950 via-stone-950 to-green-950 p-5 sm:p-8 border border-amber-400/35 space-y-2.5 max-h-[65vh] overflow-y-auto">
-              {lyricLines.map((line, idx) => {
+              {displayLines.map((line, idx) => {
                 const isCurrentLine = idx === activeLineIndex;
                 const isPastLine = idx < activeLineIndex;
+                const lineStartTime = syncedLines[idx]?.time;
+
                 return (
                   <button
                     key={idx}
@@ -1106,6 +947,7 @@ export default function SongDetailPage({
                     onClick={() => {
                       setSyncWithAudio(false);
                       setAutoAdvanceLine(false);
+                      setLineProgress(0);
                       setActiveLineIndex(idx);
                     }}
                     className={`w-full text-center px-4 py-3 rounded-2xl transition-all duration-200 cursor-pointer block ${
@@ -1116,47 +958,27 @@ export default function SongDetailPage({
                         : 'text-green-50/90 hover:text-amber-200 font-semibold'
                     } ${fontSizeClasses[fontSizeIndex]}`}
                   >
-                    {line}
+                    <div>{line}</div>
+                    {isCurrentLine && (
+                      <div className="mt-2 mx-auto max-w-xs space-y-1">
+                        <div className="h-1.5 w-full rounded-full bg-black/45 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-400 transition-all duration-150"
+                            style={{
+                              width: `${
+                                syncWithAudio && isCurrentSong ? lineProgress : 100
+                              }%`,
+                            }}
+                          />
+                        </div>
+                        {typeof lineStartTime === 'number' && (
+                          <div className="text-[11px] font-semibold text-amber-200/80 tabular-nums">
+                            {formatSeconds(lineStartTime)}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </button>
-                );
-              })}
-            </div>
-          ) : practiceMode && stanzas.length > 0 ? (
-            <div className="space-y-4">
-              {stanzas.map((stanza, idx) => {
-                const isActive = idx === activeStanzaIndex;
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => setActiveStanzaIndex(idx)}
-                    className={`rounded-2xl p-5 sm:p-6 border transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-amber-50/90 border-red-700 ring-2 ring-amber-400/40 shadow-sm'
-                        : 'bg-stone-50/60 border-stone-200/80 opacity-80 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span
-                        className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                          isActive
-                            ? 'bg-red-700 text-amber-200'
-                            : 'bg-stone-200 text-stone-600'
-                        }`}
-                      >
-                        Khổ {idx + 1}
-                      </span>
-                      {isActive && (
-                        <span className="text-xs font-semibold text-red-700">
-                          Đang tập khổ này
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className={`${fontSizeClasses[fontSizeIndex]} text-stone-900 whitespace-pre-line font-medium`}
-                    >
-                      {stanza}
-                    </div>
-                  </div>
                 );
               })}
             </div>

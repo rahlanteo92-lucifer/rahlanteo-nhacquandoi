@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase/config';
 
 const USERS_COLLECTION = 'users';
@@ -24,7 +24,7 @@ export async function ensureUserProfile(firebaseUser, extra = {}) {
         extra.displayName ||
         firebaseUser.displayName ||
         (firebaseUser.email ? firebaseUser.email.split('@')[0] : 'Chiến sĩ'),
-      role: 'user', // Mặc định mọi tài khoản mới đều là user
+      role: 'user',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -43,4 +43,13 @@ export async function fetchUserRole(uid) {
   const snap = await getDoc(doc(db, USERS_COLLECTION, uid));
   if (!snap.exists()) return 'user';
   return snap.data()?.role === 'admin' ? 'admin' : 'user';
+}
+
+export async function updateUserDisplayName(uid, displayName) {
+  if (!isFirebaseConfigured || !db || !uid) return;
+  const userRef = doc(db, USERS_COLLECTION, uid);
+  await updateDoc(userRef, {
+    displayName: displayName.trim(),
+    updatedAt: new Date().toISOString(),
+  });
 }
