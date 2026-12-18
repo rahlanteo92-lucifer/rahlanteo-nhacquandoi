@@ -15,11 +15,16 @@ import {
   Play,
   Pause,
   Flag,
+  Upload,
 } from 'lucide-react';
 import {
   saveSongToFirebase,
   deleteSongFromFirebase,
 } from '../services/songsFirebaseService';
+import {
+  isCloudinaryAudioConfigured,
+  uploadAudioToCloudinary,
+} from '../services/cloudinaryAudioService';
 import { songsData as defaultSongsData } from '../data/songs';
 
 function parseDurationToSeconds(durationStr) {
@@ -29,6 +34,13 @@ function parseDurationToSeconds(durationStr) {
     return Math.max(30, parts[0] * 60 + parts[1]);
   }
   return 210;
+}
+
+function formatSecondsToDuration(totalSec) {
+  const safe = Math.max(1, Math.round(Number(totalSec) || 0));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 function rebuildTimedLyricsFromText(lyricsText, durationStr) {
@@ -86,6 +98,10 @@ export default function AdminPage({
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null); // { type: 'success' | 'error', text: string }
+
+  // Upload MP3 lên Cloudinary
+  const audioFileInputRef = useRef(null);
+  const [uploadAudioPct, setUploadAudioPct] = useState(null);
 
   // Trình phát & bắt nhịp lời bài hát trực tiếp
   const audioPreviewRef = useRef(null);
@@ -157,6 +173,57 @@ export default function AdminPage({
 
   const handleFieldChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  // Xử lý tải file MP3 lên Cloudinary
+  const handleUploadAudioFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (
+      !file.type.startsWith('audio/') &&
+      !file.name.toLowerCase().endsWith('.mp3')
+    ) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Vui lòng chọn tệp âm thanh hợp lệ (.mp3, .wav, .m4a, .ogg).',
+      });
+      return;
+    }
+
+    setUploadAudioPct(0);
+    setStatusMessage(null);
+
+    try {
+      const uploaded = await uploadAudioToCloudinary(file, {
+        songId: form.id || 'draft',
+        onProgress: (pct) => setUploadAudioPct(pct),
+      });
+
+      const nextDuration =
+        typeof uploaded.duration === 'number' && uploaded.duration > 0
+          ? formatSecondsToDuration(uploaded.duration)
+          : form.duration;
+
+      setForm((prev) => ({
+        ...prev,
+        audioUrl: uploaded.url,
+        duration: nextDuration,
+      }));
+
+      setStatusMessage({
+        type: 'success',
+        text: `Đã tải "${file.name}" lên Cloudinary thành công. Bấm "Lưu lên Firebase" để ghi đường dẫn vào Firestore.`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Lỗi khi tải file âm thanh lên Cloudinary.',
+      });
+    } finally {
+      setUploadAudioPct(null);
+    }
   };
 
   const handleTogglePreviewAudio = () => {
@@ -242,7 +309,7 @@ export default function AdminPage({
       ...EMPTY_FORM,
       id: nextId,
       title: '',
-      audioUrl: `/audio/bai-hat-${nextId}.mp3`,
+      audioUrl: '',
     });
     setStampedLyrics([]);
     setStampCursor(0);
@@ -409,6 +476,7 @@ export default function AdminPage({
   };
 
   const previewYoutubeId = extractYoutubeId(form.youtubeId);
+  const isBusy = isSaving || isDeleting || uploadAudioPct !== null;
 
   return (
     <section className="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-6">
@@ -424,7 +492,7 @@ export default function AdminPage({
             Biên tập &amp; Đồng bộ Firebase Firestore
           </h1>
           <p className="text-xs sm:text-sm text-green-100/80">
-            Cập nhật mã Karaoke YouTube, khớp mốc lời ca theo nhạc, hoàn cảnh sáng tác và ý nghĩa từng bài.
+            Tải file MP3 lên Cloudinary, cập nhật mã Karaoke YouTube và khớp mốc lời ca theo nhạc.
           </p>
         </div>
 
@@ -449,7 +517,7 @@ export default function AdminPage({
         </div>
       </div>
 
-      {/* Thông báo trạng thái lưu / xóa */}
+      {/* Thông báo trạng thái lưu / xóa / upload */}
       {statusMessage && (
         <div
           className={`rounded-2xl px-4 py-3.5 border flex items-start gap-3 text-xs sm:text-sm font-medium ${
@@ -553,7 +621,7 @@ export default function AdminPage({
               {activeSong && (
                 <button
                   type="button"
-                  disabled={isSaving || isDeleting}
+                  disabled={isBusy}
                   onClick={handleDeleteSong}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-300 disabled:opacity-50 text-red-700 text-xs font-bold transition cursor-pointer"
                 >
@@ -564,7 +632,7 @@ export default function AdminPage({
 
               <button
                 type="button"
-                disabled={isSaving || isDeleting}
+                disabled={isBusy}
                 onClick={handleRestoreDefaultSong}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:opacity-50 text-stone-700 text-xs font-semibold transition cursor-pointer"
               >
@@ -574,7 +642,7 @@ export default function AdminPage({
 
               <button
                 type="submit"
-                disabled={isSaving || isDeleting}
+                disabled={isBusy}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 disabled:opacity-50 text-amber-200 text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
               >
                 <Save size={16} />
@@ -649,7 +717,7 @@ export default function AdminPage({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Thể loại
@@ -658,19 +726,6 @@ export default function AdminPage({
                 type="text"
                 value={form.category}
                 onChange={(e) => handleFieldChange('category', e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-green-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1">
-                Đường dẫn file MP3 (`audioUrl`)
-              </label>
-              <input
-                type="text"
-                value={form.audioUrl}
-                onChange={(e) => handleFieldChange('audioUrl', e.target.value)}
-                placeholder="/audio/quoc-ca.mp3"
                 className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-green-900"
               />
             </div>
@@ -687,6 +742,63 @@ export default function AdminPage({
                 className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-green-900"
               />
             </div>
+          </div>
+
+          {/* Tải file âm thanh MP3 lên Cloudinary */}
+          <div className="rounded-2xl bg-stone-50 border border-stone-200 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-green-950">
+                <Music size={15} className="text-red-700" />
+                <span>Âm thanh Cloudinary (`audioUrl`)</span>
+              </label>
+
+              <input
+                ref={audioFileInputRef}
+                type="file"
+                accept="audio/mpeg,audio/mp3,audio/*"
+                onChange={handleUploadAudioFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={
+                  uploadAudioPct !== null || !isCloudinaryAudioConfigured()
+                }
+                onClick={() => audioFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-950 hover:bg-green-900 disabled:opacity-50 text-amber-300 text-xs font-bold transition cursor-pointer"
+              >
+                <Upload size={13} />
+                <span>
+                  {uploadAudioPct !== null
+                    ? `Đang tải ${uploadAudioPct}%`
+                    : 'Tải MP3 lên Cloudinary'}
+                </span>
+              </button>
+            </div>
+
+            {!isCloudinaryAudioConfigured() && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
+                Chưa cấu hình <code>VITE_CLOUDINARY_CLOUD_NAME</code> hoặc{' '}
+                <code>VITE_CLOUDINARY_AUDIO_PRESET</code> trong tệp <code>.env</code>.
+              </p>
+            )}
+
+            {uploadAudioPct !== null && (
+              <div className="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden">
+                <div
+                  className="h-full bg-red-700 transition-all duration-150"
+                  style={{ width: `${uploadAudioPct}%` }}
+                />
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={form.audioUrl}
+              onChange={(e) => handleFieldChange('audioUrl', e.target.value)}
+              placeholder="https://res.cloudinary.com/.../video/upload/...mp3"
+              className="w-full px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:border-green-900"
+            />
           </div>
 
           {/* Mã / link YouTube Karaoke */}
